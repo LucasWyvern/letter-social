@@ -1,130 +1,365 @@
+import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme/colors';
 
-export default function LetterCard({ letter, onPress, onToggleLike, onToggleSave }) {
+const PREVIEW_CHAR_LIMIT = 110;
+
+function LetterCard({
+  letter,
+  isOwn,
+  isFollowing,
+  onPress,
+  onOpenProfile,
+  onToggleLike,
+  onToggleSave,
+  onToggleFollow,
+  onShare,
+  onEdit,
+  onDelete,
+  onToggleRead,
+}) {
+  const [isExpandedInline, setIsExpandedInline] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
   const isPrivate = letter.visibility === 'private';
+  const showUnread = letter.box === 'inbox' && !letter.isRead;
+  const isBreaking = letter.postType === 'breaking';
+  const isEvent = letter.postType === 'event';
+
+  const hasLongBody = letter.body.length > PREVIEW_CHAR_LIMIT;
+  const previewBody = hasLongBody
+    ? `${letter.body.slice(0, PREVIEW_CHAR_LIMIT).trimEnd()}...`
+    : letter.body;
+
+  const previewReplies = letter.replies.slice(0, 2);
+
+  console.log('Render LetterCard:', letter.id);
 
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+    <View
+      style={[
+        styles.card,
+        isBreaking && styles.breakingCard,
+        showUnread && styles.unreadCard,
+      ]}
     >
       <View style={styles.topRow}>
         <View style={styles.badgeRow}>
-          <View style={styles.stampBadge}>
-            <Ionicons name="pricetag-outline" size={12} color={COLORS.accent} />
-            <Text style={styles.stampText}>{letter.category}</Text>
-          </View>
-          <View style={[styles.visibilityBadge, isPrivate && styles.privateBadge]}>
+          <View
+            style={[
+              styles.typeBadge,
+              isBreaking && styles.typeBreaking,
+              isEvent && styles.typeEvent,
+            ]}
+          >
             <Ionicons
-              name={isPrivate ? 'lock-closed-outline' : 'globe-outline'}
-              size={12}
-              color={isPrivate ? COLORS.gold : COLORS.sage}
+              name={isBreaking ? 'alert-circle' : isEvent ? 'calendar' : 'flash'}
+              size={11}
+              color={isBreaking ? COLORS.live : isEvent ? COLORS.event : COLORS.accent}
             />
-            <Text style={[styles.visibilityText, isPrivate && styles.privateText]}>
-              {isPrivate ? 'Riêng tư' : 'Công khai'}
+            <Text
+              style={[
+                styles.typeText,
+                isBreaking && styles.typeTextBreaking,
+                isEvent && styles.typeTextEvent,
+              ]}
+            >
+              {isBreaking ? 'TIN NÓNG' : isEvent ? 'SỰ KIỆN' : 'TIN MỚI'}
             </Text>
           </View>
+
+          <View style={styles.stampBadge}>
+            <Text style={styles.stampText}>{letter.category}</Text>
+          </View>
+
+          {isPrivate ? (
+            <View style={styles.privateBadge}>
+              <Ionicons name="lock-closed-outline" size={11} color={COLORS.gold} />
+              <Text style={styles.privateText}>Nội bộ</Text>
+            </View>
+          ) : null}
+
+          {showUnread ? (
+            <View style={styles.unreadBadge}>
+              <Text style={styles.unreadBadgeText}>Mới</Text>
+            </View>
+          ) : null}
         </View>
         <Text style={styles.timeText}>{letter.createdAt}</Text>
       </View>
 
-      <View style={styles.routeRow}>
-        <Text style={styles.routeText} numberOfLines={1}>
-          Từ <Text style={styles.routeHighlight}>{letter.author}</Text>
-          {'  →  '}
-          Đến <Text style={styles.routeHighlight}>{letter.recipient}</Text>
-        </Text>
+      <View style={styles.metaStrip}>
+        <View style={styles.metaItem}>
+          <Ionicons name="location-outline" size={13} color={COLORS.inkLight} />
+          <Text style={styles.metaItemText} numberOfLines={1}>
+            {letter.recipient}
+          </Text>
+        </View>
+        {letter.eventTime ? (
+          <View style={styles.metaItem}>
+            <Ionicons name="time-outline" size={13} color={COLORS.inkLight} />
+            <Text style={styles.metaItemText} numberOfLines={1}>
+              {letter.eventTime}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      <Text style={styles.title} numberOfLines={2}>
-        {letter.title}
-      </Text>
-      <Text style={styles.body} numberOfLines={3}>
-        {letter.body}
-      </Text>
+      <Pressable onPress={() => onPress(letter.id)}>
+        <Text style={styles.title}>{letter.title}</Text>
+      </Pressable>
+
+      <Pressable onPress={() => onPress(letter.id)}>
+        <Text style={styles.body}>
+          {isExpandedInline ? letter.body : previewBody}
+        </Text>
+      </Pressable>
+
+      <View style={styles.seeMoreBar}>
+        <Pressable
+          onPress={() => setIsExpandedInline((prev) => !prev)}
+          style={styles.seeMoreChoiceBtn}
+          hitSlop={6}
+        >
+          <Ionicons
+            name={isExpandedInline ? 'chevron-up-outline' : 'chevron-down-outline'}
+            size={14}
+            color={COLORS.accent}
+          />
+          <Text style={styles.seeMoreText}>
+            {isExpandedInline ? 'Thu gọn' : 'Xem thêm'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {isExpandedInline ? (
+        <View style={styles.inlineCommentsBox}>
+          <View style={styles.inlineCommentsHeader}>
+            <Text style={styles.inlineCommentsTitle}>
+              Bình luận nổi bật ({previewReplies.length}/{letter.replies.length})
+            </Text>
+            <Pressable onPress={() => onPress(letter.id)} hitSlop={6}>
+              <Text style={styles.viewAllCommentsLink}>Tất cả bình luận →</Text>
+            </Pressable>
+          </View>
+
+          {previewReplies.length === 0 ? (
+            <Text style={styles.noInlineCommentText}>
+              Chưa có bình luận nào. Nhấn "Xem đầy đủ & bình luận" để viết bình luận đầu tiên.
+            </Text>
+          ) : (
+            previewReplies.map((reply) => (
+              <View key={reply.id} style={styles.inlineReplyItem}>
+                <View style={styles.inlineReplyMeta}>
+                  <Pressable
+                    onPress={() =>
+                      reply.authorHandle && onOpenProfile?.(reply.authorHandle)
+                    }
+                    disabled={!reply.authorHandle}
+                  >
+                    <Text
+                      style={[
+                        styles.inlineReplyAuthor,
+                        reply.authorHandle && styles.clickableAuthor,
+                      ]}
+                    >
+                      {reply.author}
+                    </Text>
+                  </Pressable>
+                  <Text style={styles.inlineReplyTime}>{reply.createdAt}</Text>
+                </View>
+                <Text style={styles.inlineReplyBody}>{reply.body}</Text>
+              </View>
+            ))
+          )}
+        </View>
+      ) : null}
+
+      <View style={styles.authorRow}>
+        <Pressable
+          onPress={() => onOpenProfile?.(letter.handle)}
+          style={styles.authorLinkBtn}
+          hitSlop={6}
+        >
+          <Ionicons name="person-circle-outline" size={16} color={COLORS.accent} />
+          <Text style={styles.authorText} numberOfLines={1}>
+            Đăng bởi <Text style={styles.authorHighlight}>{letter.author}</Text>{' '}
+            <Text style={styles.authorHandleInline}>{letter.handle}</Text>
+          </Text>
+        </Pressable>
+
+        {!isOwn ? (
+          <Pressable
+            onPress={() => onToggleFollow?.(letter.handle, letter.author)}
+            style={[styles.followChip, isFollowing && styles.followingChip]}
+            hitSlop={6}
+          >
+            <Ionicons
+              name={isFollowing ? 'checkmark-outline' : 'person-add-outline'}
+              size={12}
+              color={isFollowing ? COLORS.sage : COLORS.accent}
+            />
+            <Text style={[styles.followChipText, isFollowing && styles.followingChipText]}>
+              {isFollowing ? 'Đang theo dõi' : 'Theo dõi'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
 
       <View style={styles.divider} />
 
       <View style={styles.footer}>
         <View style={styles.actionsLeft}>
           <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              onToggleLike(letter.id);
-            }}
-            style={styles.actionBtn}
+            onPress={() => onToggleLike(letter.id)}
+            style={[styles.actionBtn, letter.isLiked && styles.likedBtn]}
             hitSlop={8}
           >
             <Ionicons
               name={letter.isLiked ? 'heart' : 'heart-outline'}
-              size={18}
-              color={letter.isLiked ? COLORS.accent : COLORS.inkMuted}
+              size={15}
+              color={letter.isLiked ? COLORS.live : COLORS.inkMuted}
             />
             <Text style={[styles.actionText, letter.isLiked && styles.likedText]}>
               {letter.likes}
             </Text>
           </Pressable>
 
-          <View style={styles.actionBtn}>
-            <Ionicons name="chatbubble-outline" size={17} color={COLORS.inkMuted} />
-            <Text style={styles.actionText}>{letter.replies.length}</Text>
-          </View>
-        </View>
-
-        <View style={styles.actionsRight}>
           <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              onToggleSave(letter.id);
-            }}
+            onPress={() => onPress(letter.id)}
             style={styles.actionBtn}
+            hitSlop={8}
+          >
+            <Ionicons name="chatbubble-outline" size={14} color={COLORS.inkMuted} />
+            <Text style={styles.actionText}>{letter.replies.length}</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => onToggleSave(letter.id)}
+            style={[styles.actionBtn, letter.isSaved && styles.savedBtn]}
             hitSlop={8}
           >
             <Ionicons
               name={letter.isSaved ? 'bookmark' : 'bookmark-outline'}
-              size={18}
+              size={14}
               color={letter.isSaved ? COLORS.gold : COLORS.inkMuted}
             />
+            <Text style={[styles.actionText, letter.isSaved && styles.savedText]}>
+              {letter.isSaved ? 'Đã lưu' : 'Lưu'}
+            </Text>
           </Pressable>
-          <Text style={styles.readMore}>Đọc thư →</Text>
+
+          <Pressable
+            onPress={() => onShare?.(letter)}
+            style={styles.actionBtn}
+            hitSlop={8}
+          >
+            <Ionicons name="share-social-outline" size={14} color={COLORS.inkMuted} />
+            <Text style={styles.actionText}>Chia sẻ</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.actionsRight}>
+          {letter.box === 'inbox' && onToggleRead ? (
+            <Pressable
+              onPress={() => onToggleRead(letter.id)}
+              style={styles.smallGhostBtn}
+              hitSlop={6}
+            >
+              <Ionicons
+                name={letter.isRead ? 'mail-open-outline' : 'mail-unread-outline'}
+                size={14}
+                color={COLORS.inkMuted}
+              />
+            </Pressable>
+          ) : null}
+
+          {isOwn && !confirmingDelete ? (
+            <>
+              <Pressable
+                onPress={() => onEdit?.(letter)}
+                style={styles.smallGhostBtn}
+                hitSlop={6}
+                accessibilityLabel="Chỉnh sửa tin"
+              >
+                <Ionicons name="create-outline" size={15} color={COLORS.accent} />
+              </Pressable>
+              <Pressable
+                onPress={() => setConfirmingDelete(true)}
+                style={styles.smallGhostBtn}
+                hitSlop={6}
+                accessibilityLabel="Xóa tin"
+              >
+                <Ionicons name="trash-outline" size={15} color={COLORS.danger} />
+              </Pressable>
+            </>
+          ) : null}
+
+          {isOwn && confirmingDelete ? (
+            <View style={styles.confirmRow}>
+              <Pressable
+                onPress={() => {
+                  setConfirmingDelete(false);
+                  onDelete?.(letter.id);
+                }}
+                style={styles.confirmDeleteBtn}
+              >
+                <Text style={styles.confirmDeleteText}>Xóa</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setConfirmingDelete(false)}
+                style={styles.cancelDeleteBtn}
+              >
+                <Text style={styles.cancelDeleteText}>Hủy</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
+
+export default memo(LetterCard);
 
 const styles = StyleSheet.create({
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderLight,
     padding: 16,
     marginBottom: 14,
     shadowColor: COLORS.ink,
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.05,
     shadowRadius: 8,
     elevation: 2,
   },
-  cardPressed: {
-    opacity: 0.92,
-    transform: [{ scale: 0.99 }],
+  breakingCard: {
+    borderTopWidth: 3,
+    borderTopColor: COLORS.live,
+  },
+  unreadCard: {
+    borderColor: COLORS.accent,
+    borderLeftWidth: 4,
   },
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
+    alignItems: 'flex-start',
+    marginBottom: 8,
+    gap: 8,
   },
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
   },
-  stampBadge: {
+  typeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -133,94 +368,298 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 999,
   },
-  stampText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.accent,
+  typeBreaking: {
+    backgroundColor: COLORS.liveSoft,
   },
-  visibilityBadge: {
+  typeEvent: {
+    backgroundColor: COLORS.eventSoft,
+  },
+  typeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.accent,
+    letterSpacing: 0.4,
+  },
+  typeTextBreaking: {
+    color: COLORS.live,
+  },
+  typeTextEvent: {
+    color: COLORS.event,
+  },
+  stampBadge: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  stampText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.inkMuted,
+  },
+  privateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.goldSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  privateText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.gold,
+  },
+  unreadBadge: {
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  unreadBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  timeText: {
+    fontSize: 11,
+    color: COLORS.inkLight,
+  },
+  metaStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBottom: 8,
+  },
+  metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: COLORS.sageSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
   },
-  privateBadge: {
-    backgroundColor: COLORS.goldSoft,
-  },
-  visibilityText: {
+  metaItemText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.sage,
+    color: COLORS.inkLight,
+    fontWeight: '500',
   },
-  privateText: {
-    color: COLORS.gold,
+  title: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.ink,
+    marginBottom: 6,
+    lineHeight: 22,
   },
-  timeText: {
+  body: {
+    fontSize: 13.5,
+    color: COLORS.inkMuted,
+    lineHeight: 20,
+  },
+  seeMoreBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 8,
+  },
+  seeMoreChoiceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingVertical: 3,
+  },
+  seeMoreText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.accent,
+  },
+  inlineCommentsBox: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 8,
+  },
+  inlineCommentsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  inlineCommentsTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.inkMuted,
+  },
+  viewAllCommentsLink: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.accent,
+  },
+  noInlineCommentText: {
+    fontSize: 12,
+    color: COLORS.inkLight,
+    fontStyle: 'italic',
+  },
+  inlineReplyItem: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 9,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 2,
+  },
+  inlineReplyMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  inlineReplyAuthor: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.ink,
+  },
+  clickableAuthor: {
+    color: COLORS.accent,
+  },
+  inlineReplyTime: {
+    fontSize: 11,
+    color: COLORS.inkLight,
+  },
+  inlineReplyBody: {
+    fontSize: 12.5,
+    color: COLORS.inkMuted,
+    lineHeight: 18,
+  },
+  authorRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  authorLinkBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  authorText: {
+    flex: 1,
     fontSize: 12,
     color: COLORS.inkLight,
   },
-  routeRow: {
-    marginBottom: 6,
-  },
-  routeText: {
-    fontSize: 13,
-    color: COLORS.inkMuted,
-  },
-  routeHighlight: {
-    fontWeight: '600',
-    color: COLORS.ink,
-  },
-  title: {
-    fontSize: 17,
+  authorHighlight: {
     fontWeight: '700',
     color: COLORS.ink,
-    marginBottom: 6,
-    lineHeight: 23,
   },
-  body: {
-    fontSize: 14,
-    color: COLORS.inkMuted,
-    lineHeight: 21,
+  authorHandleInline: {
+    color: COLORS.accent,
+    fontWeight: '600',
+  },
+  followChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: COLORS.blueSoft,
+  },
+  followingChip: {
+    backgroundColor: COLORS.sageSoft,
+  },
+  followChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.accent,
+  },
+  followingChipText: {
+    color: COLORS.sage,
   },
   divider: {
     height: 1,
-    backgroundColor: COLORS.surfaceMuted,
-    marginVertical: 12,
+    backgroundColor: COLORS.surfaceSoft,
+    marginVertical: 11,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   actionsLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 18,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   actionsRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 6,
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: COLORS.surfaceSoft,
+  },
+  likedBtn: {
+    backgroundColor: COLORS.liveSoft,
+  },
+  savedBtn: {
+    backgroundColor: COLORS.goldSoft,
   },
   actionText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.inkMuted,
   },
   likedText: {
-    color: COLORS.accent,
+    color: COLORS.live,
   },
-  readMore: {
-    fontSize: 13,
+  savedText: {
+    color: COLORS.gold,
+  },
+  smallGhostBtn: {
+    padding: 6,
+    borderRadius: 999,
+    backgroundColor: COLORS.surfaceSoft,
+  },
+  confirmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  confirmDeleteBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: COLORS.danger,
+  },
+  confirmDeleteText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  cancelDeleteBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: COLORS.surfaceMuted,
+  },
+  cancelDeleteText: {
+    fontSize: 11,
     fontWeight: '600',
-    color: COLORS.accent,
+    color: COLORS.ink,
   },
 });
