@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
+import maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme/colors';
 import {
@@ -11,21 +13,25 @@ import {
   saveMapboxToken,
 } from '../utils/mapboxLocation';
 
-const FALLBACK_RASTER_STYLE = {
+const OPENFREEMAP_VECTOR_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+
+const ARCGIS_RASTER_STYLE = {
   version: 8,
   sources: {
-    osm: {
+    arcgis: {
       type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      ],
       tileSize: 256,
-      attribution: '© OpenStreetMap contributors',
+      attribution: '© Esri, OpenStreetMap contributors',
     },
   },
   layers: [
     {
-      id: 'osm-tiles',
+      id: 'arcgis-tiles',
       type: 'raster',
-      source: 'osm',
+      source: 'arcgis',
       minzoom: 0,
       maxzoom: 19,
     },
@@ -58,6 +64,7 @@ export default function MapboxMapView({
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const engineRef = useRef(null);
   const markerRef = useRef(null);
   const extraMarkersRef = useRef([]);
   const onPickRef = useRef(onPickLocation);
@@ -67,6 +74,7 @@ export default function MapboxMapView({
   const [tokenDraft, setTokenDraft] = useState(() => getMapboxToken());
   const [tokenPanelOpen, setTokenPanelOpen] = useState(false);
   const [mapStyleKey, setMapStyleKey] = useState('streets');
+  const [useRasterFallback, setUseRasterFallback] = useState(false);
   const [mapError, setMapError] = useState('');
 
   onPickRef.current = onPickLocation;
@@ -75,33 +83,51 @@ export default function MapboxMapView({
   const hasToken = hasValidMapboxToken(token);
   const centerLat = typeof lat === 'number' ? lat : 10.7769;
   const centerLng = typeof lng === 'number' ? lng : 106.7009;
+  const hasMultiMarkers = Boolean(markers && Array.isArray(markers));
 
   useEffect(() => {
     const node = containerRef.current;
     if (!node) return undefined;
 
     setMapError('');
-    mapboxgl.accessToken = hasToken ? token : '';
+    const engine = hasToken ? mapboxgl : maplibregl;
+    engineRef.current = engine;
+
+    if (hasToken) {
+      mapboxgl.accessToken = token;
+    }
 
     const activeStyle = hasToken
       ? (MAPBOX_STYLES.find((s) => s.key === mapStyleKey) || MAPBOX_STYLES[0]).url
-      : FALLBACK_RASTER_STYLE;
+      : useRasterFallback
+        ? ARCGIS_RASTER_STYLE
+        : OPENFREEMAP_VECTOR_STYLE;
 
     let map;
     try {
-      map = new mapboxgl.Map({
+      map = new engine.Map({
         container: node,
         style: activeStyle,
         center: [centerLng, centerLat],
-        zoom: markers ? 5.2 : 13.5,
+        zoom: hasMultiMarkers ? 5.2 : 13.5,
         attributionControl: false,
       });
 
-      map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+      map.addControl(new engine.NavigationControl({ showCompass: false }), 'top-right');
+
+      map.on('load', () => {
+        map.resize();
+      });
 
       map.on('error', (err) => {
-        if (err?.error?.status === 401) {
+        const status = err?.error?.status;
+        const msg = String(err?.error?.message || '');
+        if (hasToken && (status === 401 || msg.toLowerCase().includes('access token'))) {
           setMapError('Mapbox Token không hợp lệ hoặc đã hết hạn.');
+          return;
+        }
+        if (!hasToken && !useRasterFallback) {
+          setUseRasterFallback(true);
         }
       });
 
@@ -116,7 +142,7 @@ export default function MapboxMapView({
 
       mapRef.current = map;
     } catch {
-      setMapError('Không thể khởi tạo bản đồ Mapbox WebGL trên trình duyệt này.');
+      setMapError('Không thể khởi tạo bản đồ WebGL trên trình duyệt này.');
     }
 
     return () => {
@@ -131,10 +157,11 @@ export default function MapboxMapView({
         mapRef.current = null;
       }
     };
-  }, [token, hasToken, mapStyleKey, interactive, Boolean(markers)]);
+  }, [token, hasToken, mapStyleKey, interactive, hasMultiMarkers, useRasterFallback]);
 
   useEffect(() => {
     const map = mapRef.current;
+    const engine = engineRef.current || (hasToken ? mapboxgl : maplibregl);
     if (!map) return;
 
     if (markers && Array.isArray(markers)) {
@@ -163,7 +190,7 @@ export default function MapboxMapView({
           onSelectMarkerRef.current?.(item);
         };
 
-        const m = new mapboxgl.Marker({ element: el })
+        const m = new engine.Marker({ element: el })
           .setLngLat([item.lng, item.lat])
           .addTo(map);
         extraMarkersRef.current.push(m);
@@ -184,7 +211,7 @@ export default function MapboxMapView({
         ? '0 0 0 6px rgba(220, 38, 38, 0.25)'
         : '0 2px 8px rgba(37, 99, 235, 0.45)';
 
-      const marker = new mapboxgl.Marker({
+      const marker = new engine.Marker({
         element: markerEl,
         draggable: interactive,
       })
@@ -211,10 +238,11 @@ export default function MapboxMapView({
     }
 
     map.easeTo({ center: [lng, lat], duration: 450 });
-  }, [lat, lng, isLive, interactive, markers]);
+  }, [lat, lng, isLive, interactive, markers, hasToken, useRasterFallback]);
 
   const handleSaveToken = () => {
     const saved = saveMapboxToken(tokenDraft);
+    setUseRasterFallback(false);
     setToken(saved);
     setTokenPanelOpen(false);
     onTokenChange?.(saved);
@@ -230,7 +258,7 @@ export default function MapboxMapView({
             color={isLive ? COLORS.live : COLORS.accent}
           />
           <Text style={[styles.providerText, isLive && styles.liveText]}>
-            {isLive ? 'LIVE GPS • Mapbox' : hasToken ? 'Mapbox GL' : 'Mapbox Engine'}
+            {isLive ? 'LIVE GPS • Bản đồ' : hasToken ? 'Mapbox GL' : 'Bản đồ Trực tuyến'}
           </Text>
         </View>
 
@@ -257,7 +285,17 @@ export default function MapboxMapView({
                 );
               })}
             </View>
-          ) : null}
+          ) : (
+            <Pressable
+              onPress={() => setUseRasterFallback((v) => !v)}
+              style={styles.tokenBtn}
+            >
+              <Ionicons name="layers-outline" size={12} color={COLORS.ink} />
+              <Text style={styles.tokenBtnText}>
+                {useRasterFallback ? 'Vector' : 'Esri Map'}
+              </Text>
+            </Pressable>
+          )}
 
           {showTokenSettings ? (
             <Pressable
@@ -276,7 +314,7 @@ export default function MapboxMapView({
       {tokenPanelOpen ? (
         <View style={styles.tokenPanel}>
           <Text style={styles.tokenHint}>
-            Dán Mapbox Public Token (`pk.ey...`) để bật bản đồ Mapbox Streets/Satellite & Geocoding chính thức:
+            Dán Mapbox Public Token (`pk.ey...`) để bật lớp bản đồ Mapbox Streets/Satellite & Geocoding chính thức:
           </Text>
           <View style={styles.tokenInputRow}>
             <TextInput
@@ -303,7 +341,13 @@ export default function MapboxMapView({
         <View style={[styles.mapBox, { height }]}>
           <div
             ref={containerRef}
-            style={{ width: '100%', height: '100%', borderRadius: 12 }}
+            style={{
+              width: '100%',
+              height: '100%',
+              position: 'relative',
+              borderRadius: 12,
+              overflow: 'hidden',
+            }}
           />
         </View>
       )}
