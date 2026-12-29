@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
@@ -13,6 +13,7 @@ import {
   saveMapboxToken,
 } from '../utils/mapboxLocation';
 
+const TILE_SIZE = 256;
 const OPENFREEMAP_VECTOR_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 const ARCGIS_RASTER_STYLE = {
@@ -39,14 +40,310 @@ const ARCGIS_RASTER_STYLE = {
 };
 
 const MAPBOX_STYLES = [
-  { key: 'streets', label: 'Đường phố', url: 'mapbox://styles/mapbox/streets-v12' },
+  {
+    key: 'streets',
+    label: 'Đường phố',
+    url: 'mapbox://styles/mapbox/streets-v12',
+    tileStyleId: 'streets-v12',
+  },
   {
     key: 'satellite',
     label: 'Vệ tinh',
     url: 'mapbox://styles/mapbox/satellite-streets-v12',
+    tileStyleId: 'satellite-streets-v12',
   },
-  { key: 'dark', label: 'Tối', url: 'mapbox://styles/mapbox/dark-v11' },
+  {
+    key: 'dark',
+    label: 'Tối',
+    url: 'mapbox://styles/mapbox/dark-v11',
+    tileStyleId: 'dark-v11',
+  },
 ];
+
+function lngToX(lng, zoom) {
+  const worldSize = TILE_SIZE * Math.pow(2, zoom);
+  return ((lng + 180) / 360) * worldSize;
+}
+
+function latToY(lat, zoom) {
+  const worldSize = TILE_SIZE * Math.pow(2, zoom);
+  const sin = Math.sin((lat * Math.PI) / 180);
+  const clamped = Math.min(Math.max(sin, -0.9999), 0.9999);
+  return (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * worldSize;
+}
+
+function xToLng(x, zoom) {
+  const worldSize = TILE_SIZE * Math.pow(2, zoom);
+  return (x / worldSize) * 360 - 180;
+}
+
+function yToLat(y, zoom) {
+  const worldSize = TILE_SIZE * Math.pow(2, zoom);
+  const n = Math.PI - (2 * Math.PI * y) / worldSize;
+  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+
+function SlippyTileMap2D({
+  lat,
+  lng,
+  isLive,
+  height,
+  interactive,
+  markers,
+  hasToken,
+  token,
+  mapStyleKey,
+  onPickLocation,
+  onSelectMarker,
+}) {
+  const boxRef = useRef(null);
+  const dragRef = useRef(null);
+  const didDragRef = useRef(false);
+
+  const [size, setSize] = useState({ width: 640, height });
+  const [zoom, setZoom] = useState(() => (markers ? 5 : 14));
+  const [viewCenter, setViewCenter] = useState({ lat, lng });
+
+  useEffect(() => {
+    setViewCenter({ lat, lng });
+  }, [lat, lng]);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return undefined;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setSize({ width: rect.width, height: rect.height });
+      }
+    };
+
+    updateSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateSize);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    return undefined;
+  }, [height]);
+
+  const { tiles, originX, originY } = useMemo(() => {
+    const maxTiles = Math.pow(2, zoom);
+    const centerX = lngToX(viewCenter.lng, zoom);
+    const centerY = latToY(viewCenter.lat, zoom);
+    const ox = centerX - size.width / 2;
+    const oy = centerY - size.height / 2;
+
+    const minTx = Math.floor(ox / TILE_SIZE);
+    const maxTx = Math.floor((ox + size.width) / TILE_SIZE);
+    const minTy = Math.max(0, Math.floor(oy / TILE_SIZE));
+    const maxTy = Math.min(maxTiles - 1, Math.floor((oy + size.height) / TILE_SIZE));
+
+    const styleObj = MAPBOX_STYLES.find((s) => s.key === mapStyleKey) || MAPBOX_STYLES[0];
+    const items = [];
+
+    for (let tx = minTx; tx <= maxTx; tx += 1) {
+      const wrappedTx = ((tx % maxTiles) + maxTiles) % maxTiles;
+      for (let ty = minTy; ty <= maxTy; ty += 1) {
+        const url = hasToken
+          ? `https://api.mapbox.com/styles/v1/mapbox/${styleObj.tileStyleId}/tiles/256/${zoom}/${wrappedTx}/${ty}?access_token=${encodeURIComponent(
+              token,
+            )}`
+          : `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ty}/${wrappedTx}`;
+
+        items.push({
+          key: `${zoom}-${tx}-${ty}`,
+          left: Math.round(tx * TILE_SIZE - ox),
+          top: Math.round(ty * TILE_SIZE - oy),
+          url,
+        });
+      }
+    }
+
+    return { tiles: items, originX: ox, originY: oy };
+  }, [zoom, viewCenter, size, hasToken, token, mapStyleKey]);
+
+  const handlePointerDown = (e) => {
+    didDragRef.current = false;
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startOriginX: originX,
+      startOriginY: originY,
+    };
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragRef.current) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      didDragRef.current = true;
+    }
+    if (!didDragRef.current) return;
+
+    const nextCenterX = dragRef.current.startOriginX + size.width / 2 - dx;
+    const nextCenterY = dragRef.current.startOriginY + size.height / 2 - dy;
+    setViewCenter({
+      lat: Math.max(-85, Math.min(85, yToLat(nextCenterY, zoom))),
+      lng: xToLng(nextCenterX, zoom),
+    });
+  };
+
+  const handlePointerUp = (e) => {
+    const wasDragging = didDragRef.current;
+    dragRef.current = null;
+    if (wasDragging || !interactive || !boxRef.current) return;
+
+    const rect = boxRef.current.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+    const pickedLng = xToLng(originX + clickX, zoom);
+    const pickedLat = Math.max(-85, Math.min(85, yToLat(originY + clickY, zoom)));
+    onPickLocation?.({ lat: pickedLat, lng: pickedLng });
+  };
+
+  const pinItems =
+    markers && Array.isArray(markers)
+      ? markers
+      : [{ id: 'single', lat, lng, isLive, isSingle: true }];
+
+  return (
+    <div
+      ref={boxRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={() => {
+        dragRef.current = null;
+      }}
+      style={{
+        width: '100%',
+        height,
+        position: 'relative',
+        overflow: 'hidden',
+        backgroundColor: '#E5E7EB',
+        cursor: interactive ? 'crosshair' : 'grab',
+        userSelect: 'none',
+        touchAction: 'none',
+      }}
+    >
+      {tiles.map((tile) => (
+        <img
+          key={tile.key}
+          src={tile.url}
+          alt=""
+          draggable={false}
+          style={{
+            position: 'absolute',
+            left: tile.left,
+            top: tile.top,
+            width: TILE_SIZE,
+            height: TILE_SIZE,
+            pointerEvents: 'none',
+          }}
+        />
+      ))}
+
+      {pinItems.map((item) => {
+        if (typeof item.lat !== 'number' || typeof item.lng !== 'number') return null;
+        const left = lngToX(item.lng, zoom) - originX;
+        const top = latToY(item.lat, zoom) - originY;
+        const bg = item.isLive
+          ? '#DC2626'
+          : item.isEvent
+            ? '#059669'
+            : '#2563EB';
+        const dotSize = item.isSingle ? 18 : item.isBreaking ? 18 : 15;
+
+        return (
+          <button
+            key={item.id}
+            type="button"
+            title={item.title ? `${item.title} (${item.placeName})` : ''}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!item.isSingle) {
+                onSelectMarker?.(item);
+              }
+            }}
+            style={{
+              position: 'absolute',
+              left: left - dotSize / 2,
+              top: top - dotSize / 2,
+              width: dotSize,
+              height: dotSize,
+              borderRadius: '999px',
+              border: '3px solid #ffffff',
+              backgroundColor: bg,
+              boxShadow: item.isLive
+                ? '0 0 0 6px rgba(220, 38, 38, 0.28)'
+                : '0 2px 8px rgba(15, 23, 42, 0.35)',
+              cursor: item.isSingle ? 'default' : 'pointer',
+              padding: 0,
+              zIndex: 5,
+            }}
+          />
+        );
+      })}
+
+      <div
+        style={{
+          position: 'absolute',
+          top: 10,
+          right: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          borderRadius: 8,
+          overflow: 'hidden',
+          border: '1px solid #CBD5E1',
+          backgroundColor: '#FFFFFF',
+          boxShadow: '0 2px 6px rgba(15, 23, 42, 0.15)',
+          zIndex: 10,
+        }}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoom((z) => Math.min(18, z + 1));
+          }}
+          style={{
+            width: 28,
+            height: 28,
+            border: 'none',
+            borderBottom: '1px solid #E2E8F0',
+            backgroundColor: '#FFFFFF',
+            fontSize: 16,
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoom((z) => Math.max(2, z - 1));
+          }}
+          style={{
+            width: 28,
+            height: 28,
+            border: 'none',
+            backgroundColor: '#FFFFFF',
+            fontSize: 16,
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          −
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function MapboxMapView({
   lat,
@@ -75,6 +372,7 @@ export default function MapboxMapView({
   const [tokenPanelOpen, setTokenPanelOpen] = useState(false);
   const [mapStyleKey, setMapStyleKey] = useState('streets');
   const [useRasterFallback, setUseRasterFallback] = useState(false);
+  const [use2DFallback, setUse2DFallback] = useState(false);
   const [mapError, setMapError] = useState('');
 
   onPickRef.current = onPickLocation;
@@ -86,6 +384,7 @@ export default function MapboxMapView({
   const hasMultiMarkers = Boolean(markers && Array.isArray(markers));
 
   useEffect(() => {
+    if (use2DFallback) return undefined;
     const node = containerRef.current;
     if (!node) return undefined;
 
@@ -111,6 +410,8 @@ export default function MapboxMapView({
         center: [centerLng, centerLat],
         zoom: hasMultiMarkers ? 5.2 : 13.5,
         attributionControl: false,
+        failIfMajorPerformanceCaveat: false,
+        canvasContextAttributes: { failIfMajorPerformanceCaveat: false },
       });
 
       map.addControl(new engine.NavigationControl({ showCompass: false }), 'top-right');
@@ -121,9 +422,13 @@ export default function MapboxMapView({
 
       map.on('error', (err) => {
         const status = err?.error?.status;
-        const msg = String(err?.error?.message || '');
-        if (hasToken && (status === 401 || msg.toLowerCase().includes('access token'))) {
+        const msg = String(err?.error?.message || '').toLowerCase();
+        if (hasToken && (status === 401 || msg.includes('access token'))) {
           setMapError('Mapbox Token không hợp lệ hoặc đã hết hạn.');
+          return;
+        }
+        if (msg.includes('webgl')) {
+          setUse2DFallback(true);
           return;
         }
         if (!hasToken && !useRasterFallback) {
@@ -142,7 +447,7 @@ export default function MapboxMapView({
 
       mapRef.current = map;
     } catch {
-      setMapError('Không thể khởi tạo bản đồ WebGL trên trình duyệt này.');
+      setUse2DFallback(true);
     }
 
     return () => {
@@ -157,9 +462,18 @@ export default function MapboxMapView({
         mapRef.current = null;
       }
     };
-  }, [token, hasToken, mapStyleKey, interactive, hasMultiMarkers, useRasterFallback]);
+  }, [
+    token,
+    hasToken,
+    mapStyleKey,
+    interactive,
+    hasMultiMarkers,
+    useRasterFallback,
+    use2DFallback,
+  ]);
 
   useEffect(() => {
+    if (use2DFallback) return;
     const map = mapRef.current;
     const engine = engineRef.current || (hasToken ? mapboxgl : maplibregl);
     if (!map) return;
@@ -238,7 +552,7 @@ export default function MapboxMapView({
     }
 
     map.easeTo({ center: [lng, lat], duration: 450 });
-  }, [lat, lng, isLive, interactive, markers, hasToken, useRasterFallback]);
+  }, [lat, lng, isLive, interactive, markers, hasToken, useRasterFallback, use2DFallback]);
 
   const handleSaveToken = () => {
     const saved = saveMapboxToken(tokenDraft);
@@ -258,7 +572,13 @@ export default function MapboxMapView({
             color={isLive ? COLORS.live : COLORS.accent}
           />
           <Text style={[styles.providerText, isLive && styles.liveText]}>
-            {isLive ? 'LIVE GPS • Bản đồ' : hasToken ? 'Mapbox GL' : 'Bản đồ Trực tuyến'}
+            {isLive
+              ? 'LIVE GPS • Bản đồ'
+              : hasToken
+                ? 'Mapbox GL'
+                : use2DFallback
+                  ? 'Bản đồ 2D'
+                  : 'Bản đồ Trực tuyến'}
           </Text>
         </View>
 
@@ -285,7 +605,7 @@ export default function MapboxMapView({
                 );
               })}
             </View>
-          ) : (
+          ) : !use2DFallback ? (
             <Pressable
               onPress={() => setUseRasterFallback((v) => !v)}
               style={styles.tokenBtn}
@@ -295,7 +615,7 @@ export default function MapboxMapView({
                 {useRasterFallback ? 'Vector' : 'Esri Map'}
               </Text>
             </Pressable>
-          )}
+          ) : null}
 
           {showTokenSettings ? (
             <Pressable
@@ -336,6 +656,22 @@ export default function MapboxMapView({
         <View style={[styles.errorBox, { height }]}>
           <Ionicons name="warning-outline" size={22} color={COLORS.live} />
           <Text style={styles.errorText}>{mapError}</Text>
+        </View>
+      ) : use2DFallback ? (
+        <View style={[styles.mapBox, { height }]}>
+          <SlippyTileMap2D
+            lat={centerLat}
+            lng={centerLng}
+            isLive={isLive}
+            height={height}
+            interactive={interactive}
+            markers={markers}
+            hasToken={hasToken}
+            token={token}
+            mapStyleKey={mapStyleKey}
+            onPickLocation={(coords) => onPickRef.current?.(coords)}
+            onSelectMarker={(item) => onSelectMarkerRef.current?.(item)}
+          />
         </View>
       ) : (
         <View style={[styles.mapBox, { height }]}>
