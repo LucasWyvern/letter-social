@@ -11,7 +11,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme/colors';
+import { formatCoords } from '../utils/mapboxLocation';
 import { useResponsive } from '../utils/responsive';
+import MapboxMapView from './MapboxMapView';
 
 export default function LetterDetailView({
   letter,
@@ -178,9 +180,26 @@ export default function LetterDetailView({
           <Text style={styles.articleTitle}>{letter.title}</Text>
 
           <View style={styles.infoGrid}>
-            <View style={styles.infoPill}>
-              <Ionicons name="location-outline" size={14} color={COLORS.accent} />
-              <Text style={styles.infoPillText}>Khu vực: {letter.recipient}</Text>
+            <View
+              style={[
+                styles.infoPill,
+                letter.locationMeta?.isLive && styles.infoPillLive,
+              ]}
+            >
+              <Ionicons
+                name={letter.locationMeta?.isLive ? 'radio' : 'location-outline'}
+                size={14}
+                color={letter.locationMeta?.isLive ? COLORS.live : COLORS.accent}
+              />
+              <Text
+                style={[
+                  styles.infoPillText,
+                  letter.locationMeta?.isLive && styles.infoPillLiveText,
+                ]}
+              >
+                {letter.locationMeta?.placeName || letter.recipient}
+                {letter.locationMeta?.isLive ? ' • LIVE GPS' : ''}
+              </Text>
             </View>
             {letter.eventTime ? (
               <View style={styles.infoPill}>
@@ -188,9 +207,33 @@ export default function LetterDetailView({
                 <Text style={styles.infoPillText}>{letter.eventTime}</Text>
               </View>
             ) : null}
+            {typeof letter.locationMeta?.lat === 'number' &&
+            typeof letter.locationMeta?.lng === 'number' ? (
+              <View style={styles.infoPill}>
+                <Ionicons name="compass-outline" size={14} color={COLORS.inkMuted} />
+                <Text style={styles.infoPillText}>
+                  {formatCoords(letter.locationMeta.lat, letter.locationMeta.lng)}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <Text style={styles.articleBody}>{letter.body}</Text>
+
+          {typeof letter.locationMeta?.lat === 'number' &&
+          typeof letter.locationMeta?.lng === 'number' ? (
+            <View style={styles.detailMapWrap}>
+              <MapboxMapView
+                lat={letter.locationMeta.lat}
+                lng={letter.locationMeta.lng}
+                placeName={letter.locationMeta.placeName || letter.recipient}
+                isLive={Boolean(letter.locationMeta.isLive)}
+                accuracy={letter.locationMeta.accuracy}
+                height={230}
+                showTokenSettings
+              />
+            </View>
+          ) : null}
 
           <View style={styles.authorFooter}>
             <Pressable
@@ -491,15 +534,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
+  infoPillLive: {
+    backgroundColor: COLORS.liveSoft,
+    borderColor: '#FECACA',
+  },
   infoPillText: {
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.inkMuted,
   },
+  infoPillLiveText: {
+    color: COLORS.live,
+    fontWeight: '700',
+  },
   articleBody: {
     fontSize: 15.5,
     color: COLORS.ink,
     lineHeight: 25,
+  },
+  detailMapWrap: {
+    marginTop: 16,
   },
   authorFooter: {
     marginTop: 22,

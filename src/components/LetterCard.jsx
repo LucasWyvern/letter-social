@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme/colors';
+import MapboxMapView from './MapboxMapView';
 
 const PREVIEW_CHAR_LIMIT = 110;
 
@@ -20,7 +21,13 @@ function LetterCard({
   onToggleRead,
 }) {
   const [isExpandedInline, setIsExpandedInline] = useState(false);
+  const [showInlineMap, setShowInlineMap] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const hasMapCoords =
+    typeof letter.locationMeta?.lat === 'number' &&
+    typeof letter.locationMeta?.lng === 'number';
+  const isLiveLocation = Boolean(letter.locationMeta?.isLive);
 
   const isPrivate = letter.visibility === 'private';
   const showUnread = letter.box === 'inbox' && !letter.isRead;
@@ -91,9 +98,17 @@ function LetterCard({
 
       <View style={styles.metaStrip}>
         <View style={styles.metaItem}>
-          <Ionicons name="location-outline" size={13} color={COLORS.inkLight} />
-          <Text style={styles.metaItemText} numberOfLines={1}>
-            {letter.recipient}
+          <Ionicons
+            name={isLiveLocation ? 'radio' : 'location-outline'}
+            size={13}
+            color={isLiveLocation ? COLORS.live : COLORS.accent}
+          />
+          <Text
+            style={[styles.metaItemText, isLiveLocation && styles.liveLocationText]}
+            numberOfLines={1}
+          >
+            {letter.locationMeta?.placeName || letter.recipient}
+            {isLiveLocation ? ' • LIVE' : ''}
           </Text>
         </View>
         {letter.eventTime ? (
@@ -104,7 +119,41 @@ function LetterCard({
             </Text>
           </View>
         ) : null}
+        {hasMapCoords ? (
+          <Pressable
+            onPress={() => setShowInlineMap((prev) => !prev)}
+            style={[styles.mapTogglePill, showInlineMap && styles.mapTogglePillActive]}
+            hitSlop={6}
+          >
+            <Ionicons
+              name="map-outline"
+              size={12}
+              color={showInlineMap ? COLORS.white : COLORS.accent}
+            />
+            <Text
+              style={[
+                styles.mapToggleText,
+                showInlineMap && styles.mapToggleTextActive,
+              ]}
+            >
+              {showInlineMap ? 'Ẩn bản đồ' : 'Bản đồ'}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
+
+      {showInlineMap && hasMapCoords ? (
+        <View style={styles.inlineMapBox}>
+          <MapboxMapView
+            lat={letter.locationMeta.lat}
+            lng={letter.locationMeta.lng}
+            placeName={letter.locationMeta.placeName || letter.recipient}
+            isLive={isLiveLocation}
+            accuracy={letter.locationMeta.accuracy}
+            height={175}
+          />
+        </View>
+      ) : null}
 
       <Pressable onPress={() => onPress(letter.id)}>
         <Text style={styles.title}>{letter.title}</Text>
@@ -443,6 +492,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.inkLight,
     fontWeight: '500',
+  },
+  liveLocationText: {
+    color: COLORS.live,
+    fontWeight: '700',
+  },
+  mapTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: COLORS.blueSoft,
+  },
+  mapTogglePillActive: {
+    backgroundColor: COLORS.accent,
+  },
+  mapToggleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.accent,
+  },
+  mapToggleTextActive: {
+    color: COLORS.white,
+  },
+  inlineMapBox: {
+    marginBottom: 10,
   },
   title: {
     fontSize: 16,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -13,44 +13,193 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CATEGORIES, COLORS, POST_TYPES } from '../theme/colors';
+import {
+  getMapboxToken,
+  REGION_PRESETS,
+  reverseGeocode,
+  searchPlaces,
+  watchRealtimeLocation,
+} from '../utils/mapboxLocation';
 import { useResponsive } from '../utils/responsive';
+import MapboxMapView from './MapboxMapView';
 
 const COMPOSE_CATEGORIES = CATEGORIES.filter((item) => item !== 'Tất cả');
-const QUICK_REGIONS = ['Toàn quốc', 'TP. Hồ Chí Minh', 'Hà Nội', 'Trực tuyến'];
+const QUICK_REGIONS = ['TP. Hồ Chí Minh', 'Hà Nội', 'Đà Nẵng', 'Toàn quốc', 'Trực tuyến'];
 
 export default function ComposeModal({ visible, editingLetter, onClose, onSubmit }) {
   const [postType, setPostType] = useState('news');
-  const [recipient, setRecipient] = useState('Toàn quốc');
+  const [recipient, setRecipient] = useState('TP. Hồ Chí Minh');
   const [eventTime, setEventTime] = useState('Vừa cập nhật');
   const [category, setCategory] = useState('Tin nóng');
   const [visibility, setVisibility] = useState('public');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const [locationMeta, setLocationMeta] = useState(REGION_PRESETS['TP. Hồ Chí Minh']);
+  const [isLiveTracking, setIsLiveTracking] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [isSearchingPlace, setIsSearchingPlace] = useState(false);
+  const [mapboxToken, setMapboxToken] = useState(() => getMapboxToken());
+
+  const stopWatchRef = useRef(null);
+  const lastGeocodeRef = useRef(0);
   const { isPhone } = useResponsive();
 
+  const stopGpsWatch = () => {
+    if (stopWatchRef.current) {
+      stopWatchRef.current();
+      stopWatchRef.current = null;
+    }
+    setIsLiveTracking(false);
+  };
+
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      stopGpsWatch();
+      return;
+    }
+
+    setSearchResults([]);
+    setPlaceQuery('');
+    setGpsStatus('');
+    setMapboxToken(getMapboxToken());
+
     if (editingLetter) {
       setPostType(editingLetter.postType || 'news');
-      setRecipient(editingLetter.recipient || 'Toàn quốc');
+      setRecipient(editingLetter.recipient || 'TP. Hồ Chí Minh');
       setEventTime(editingLetter.eventTime || 'Vừa cập nhật');
       setCategory(editingLetter.category || 'Tin nóng');
       setVisibility(editingLetter.visibility || 'public');
       setTitle(editingLetter.title);
       setBody(editingLetter.body);
+      setLocationMeta(
+        editingLetter.locationMeta || REGION_PRESETS[editingLetter.recipient] || null,
+      );
       setErrorMsg('');
     } else {
       setPostType('news');
-      setRecipient('Toàn quốc');
+      setRecipient('TP. Hồ Chí Minh');
       setEventTime('Vừa cập nhật');
       setCategory('Tin nóng');
       setVisibility('public');
       setTitle('');
       setBody('');
+      setLocationMeta({
+        ...REGION_PRESETS['TP. Hồ Chí Minh'],
+        isLive: false,
+      });
       setErrorMsg('');
     }
+
+    return () => {
+      stopGpsWatch();
+    };
   }, [visible, editingLetter]);
+
+  const handleToggleRealtimeGps = async () => {
+    if (isLiveTracking) {
+      stopGpsWatch();
+      setLocationMeta((prev) => (prev ? { ...prev, isLive: false } : prev));
+      setGpsStatus('Đã tạm dừng theo dõi GPS thời gian thực.');
+      return;
+    }
+
+    setGpsStatus('Đang kết nối tín hiệu GPS thời gian thực...');
+    setIsLiveTracking(true);
+
+    const stopFn = await watchRealtimeLocation({
+      onUpdate: async ({ lat, lng, accuracy }) => {
+        const now = Date.now();
+        setLocationMeta((prev) => ({
+          lat,
+          lng,
+          accuracy,
+          isLive: true,
+          placeName: prev?.placeName || 'Đang xác định địa chỉ...',
+        }));
+        setGpsStatus(`Đang phát vị trí thời gian thực • Sai số ±${accuracy || 10}m`);
+
+        if (now - lastGeocodeRef.current > 4500) {
+          lastGeocodeRef.current = now;
+          const resolvedName = await reverseGeocode(lat, lng, mapboxToken);
+          setLocationMeta((prev) =>
+            prev ? { ...prev, placeName: resolvedName } : prev,
+          );
+          setRecipient(resolvedName);
+        }
+      },
+      onError: (msg) => {
+        setIsLiveTracking(false);
+        setGpsStatus(msg);
+      },
+    });
+
+    stopWatchRef.current = stopFn;
+  };
+
+  const handlePickPresetRegion = (regionName) => {
+    stopGpsWatch();
+    setRecipient(regionName);
+    setGpsStatus('');
+    const preset = REGION_PRESETS[regionName];
+    if (preset) {
+      setLocationMeta({ ...preset, isLive: false });
+    } else {
+      setLocationMeta(null);
+    }
+  };
+
+  const handleSearchPlace = async () => {
+    if (!placeQuery.trim()) return;
+    setIsSearchingPlace(true);
+    setGpsStatus('');
+    try {
+      const results = await searchPlaces(placeQuery, mapboxToken);
+      setSearchResults(results);
+      if (results.length === 0) {
+        setGpsStatus('Không tìm thấy địa điểm phù hợp.');
+      }
+    } catch {
+      setGpsStatus('Không thể tìm kiếm địa điểm lúc này.');
+    } finally {
+      setIsSearchingPlace(false);
+    }
+  };
+
+  const handleSelectSearchResult = (item) => {
+    stopGpsWatch();
+    setLocationMeta({
+      lat: item.lat,
+      lng: item.lng,
+      placeName: item.shortName || item.placeName,
+      isLive: false,
+    });
+    setRecipient(item.shortName || item.placeName);
+    setSearchResults([]);
+    setPlaceQuery('');
+    setGpsStatus('');
+  };
+
+  const handlePickOnMap = async ({ lat, lng }) => {
+    stopGpsWatch();
+    setLocationMeta({
+      lat,
+      lng,
+      placeName: 'Đang lấy tên địa điểm...',
+      isLive: false,
+    });
+    const resolvedName = await reverseGeocode(lat, lng, mapboxToken);
+    setLocationMeta({
+      lat,
+      lng,
+      placeName: resolvedName,
+      isLive: false,
+    });
+    setRecipient(resolvedName);
+  };
 
   const handleSubmit = () => {
     if (!title.trim() || !body.trim()) {
@@ -62,11 +211,13 @@ export default function ComposeModal({ visible, editingLetter, onClose, onSubmit
       return;
     }
 
+    stopGpsWatch();
     onSubmit({
       id: editingLetter?.id || null,
       postType,
-      recipient: recipient.trim() || 'Toàn quốc',
+      recipient: recipient.trim() || locationMeta?.placeName || 'Toàn quốc',
       eventTime: eventTime.trim() || 'Vừa cập nhật',
+      locationMeta,
       category,
       visibility,
       title: title.trim(),
@@ -82,7 +233,10 @@ export default function ComposeModal({ visible, editingLetter, onClose, onSubmit
       visible={visible}
       animationType={isPhone ? 'slide' : 'fade'}
       transparent={!isPhone}
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        stopGpsWatch();
+        onClose();
+      }}
     >
       <View style={[styles.backdrop, !isPhone && styles.backdropCentered]}>
         <KeyboardAvoidingView
@@ -93,6 +247,7 @@ export default function ComposeModal({ visible, editingLetter, onClose, onSubmit
             <Pressable
               onPress={() => {
                 setErrorMsg('');
+                stopGpsWatch();
                 onClose();
               }}
               hitSlop={10}
@@ -150,19 +305,87 @@ export default function ComposeModal({ visible, editingLetter, onClose, onSubmit
               })}
             </View>
 
-            <Text style={styles.label}>Khu vực / Địa điểm</Text>
-            <TextInput
-              style={styles.input}
-              value={recipient}
-              onChangeText={setRecipient}
-              placeholder="Ví dụ: Toàn quốc, TP. Hồ Chí Minh, Trực tuyến"
-              placeholderTextColor={COLORS.inkLight}
-            />
+            <Text style={styles.label}>Vị trí check-in thời gian thực (Mapbox)</Text>
+            <View style={styles.locationControlRow}>
+              <Pressable
+                onPress={handleToggleRealtimeGps}
+                style={[
+                  styles.liveGpsBtn,
+                  isLiveTracking && styles.liveGpsBtnActive,
+                ]}
+              >
+                <Ionicons
+                  name={isLiveTracking ? 'radio' : 'locate-outline'}
+                  size={15}
+                  color={COLORS.white}
+                />
+                <Text style={styles.liveGpsBtnText}>
+                  {isLiveTracking
+                    ? 'Đang phát GPS Live (Nhấn để dừng)'
+                    : 'Lấy vị trí thời gian thực (Live GPS)'}
+                </Text>
+              </Pressable>
+
+              {locationMeta ? (
+                <Pressable
+                  onPress={() => {
+                    stopGpsWatch();
+                    setLocationMeta(null);
+                    setGpsStatus('Đã gỡ ghim bản đồ khỏi bài đăng.');
+                  }}
+                  style={styles.clearLocBtn}
+                >
+                  <Ionicons name="close-outline" size={15} color={COLORS.inkMuted} />
+                  <Text style={styles.clearLocText}>Bỏ ghim</Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {gpsStatus ? <Text style={styles.gpsStatusText}>{gpsStatus}</Text> : null}
+
+            <View style={styles.searchPlaceRow}>
+              <TextInput
+                style={[styles.input, styles.searchPlaceInput]}
+                value={placeQuery}
+                onChangeText={setPlaceQuery}
+                onSubmitEditing={handleSearchPlace}
+                placeholder="Tìm địa điểm trên Mapbox (VD: Bitexco, Hồ Gươm...)"
+                placeholderTextColor={COLORS.inkLight}
+              />
+              <Pressable
+                onPress={handleSearchPlace}
+                style={styles.searchPlaceBtn}
+                disabled={isSearchingPlace}
+              >
+                <Ionicons name="search" size={15} color={COLORS.white} />
+                <Text style={styles.searchPlaceBtnText}>
+                  {isSearchingPlace ? '...' : 'Tìm'}
+                </Text>
+              </Pressable>
+            </View>
+
+            {searchResults.length > 0 ? (
+              <View style={styles.searchResultBox}>
+                {searchResults.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => handleSelectSearchResult(item)}
+                    style={styles.searchResultItem}
+                  >
+                    <Ionicons name="location-outline" size={15} color={COLORS.accent} />
+                    <Text style={styles.searchResultText} numberOfLines={2}>
+                      {item.placeName}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
             <View style={styles.chipRow}>
               {QUICK_REGIONS.map((item) => (
                 <Pressable
                   key={item}
-                  onPress={() => setRecipient(item)}
+                  onPress={() => handlePickPresetRegion(item)}
                   style={[styles.chip, recipient === item && styles.chipActive]}
                 >
                   <Text
@@ -173,6 +396,35 @@ export default function ComposeModal({ visible, editingLetter, onClose, onSubmit
                 </Pressable>
               ))}
             </View>
+
+            {locationMeta ? (
+              <View style={styles.mapPreviewWrap}>
+                <MapboxMapView
+                  lat={locationMeta.lat}
+                  lng={locationMeta.lng}
+                  placeName={locationMeta.placeName}
+                  isLive={Boolean(locationMeta.isLive)}
+                  accuracy={locationMeta.accuracy}
+                  height={200}
+                  interactive
+                  showTokenSettings
+                  onPickLocation={handlePickOnMap}
+                  onTokenChange={(nextToken) => setMapboxToken(nextToken)}
+                />
+                <Text style={styles.mapTipText}>
+                  Mẹo: Nhấn trực tiếp lên bản đồ hoặc kéo điểm ghim để chọn vị trí chính xác.
+                </Text>
+              </View>
+            ) : null}
+
+            <Text style={styles.label}>Khu vực / Địa điểm hiển thị</Text>
+            <TextInput
+              style={styles.input}
+              value={recipient}
+              onChangeText={setRecipient}
+              placeholder="Ví dụ: Quận 1, TP. Hồ Chí Minh"
+              placeholderTextColor={COLORS.inkLight}
+            />
 
             <Text style={styles.label}>Thời gian / Trạng thái sự kiện</Text>
             <TextInput
@@ -295,8 +547,8 @@ const styles = StyleSheet.create({
   },
   dialogCard: {
     width: '100%',
-    maxWidth: 660,
-    maxHeight: '90%',
+    maxWidth: 680,
+    maxHeight: '92%',
     borderRadius: 20,
     overflow: 'hidden',
     borderWidth: 1,
@@ -368,25 +620,122 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 8,
   },
+  locationControlRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'center',
+  },
+  liveGpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 999,
+  },
+  liveGpsBtnActive: {
+    backgroundColor: COLORS.live,
+  },
+  liveGpsBtnText: {
+    color: COLORS.white,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  clearLocBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  clearLocText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.inkMuted,
+  },
+  gpsStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.accent,
+    marginTop: 6,
+  },
+  searchPlaceRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  searchPlaceInput: {
+    flex: 1,
+  },
+  searchPlaceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.cosmic,
+    paddingHorizontal: 13,
+    borderRadius: 12,
+  },
+  searchPlaceBtnText: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  searchResultBox: {
+    marginTop: 6,
+    backgroundColor: COLORS.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    overflow: 'hidden',
+  },
+  searchResultItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceSoft,
+  },
+  searchResultText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: COLORS.ink,
+  },
+  mapPreviewWrap: {
+    marginTop: 10,
+    gap: 5,
+  },
+  mapTipText: {
+    fontSize: 11.5,
+    color: COLORS.inkLight,
+    fontStyle: 'italic',
+  },
   input: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 10,
     fontSize: 14,
     color: COLORS.ink,
   },
   textArea: {
-    minHeight: 140,
+    minHeight: 130,
     lineHeight: 21,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 6,
+    marginTop: 8,
   },
   typeChip: {
     flexDirection: 'row',
@@ -424,7 +773,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.accent,
   },
   chipText: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: COLORS.inkMuted,
     fontWeight: '500',
   },

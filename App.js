@@ -16,6 +16,7 @@ import ComposeModal from './src/components/ComposeModal';
 import EditProfileModal from './src/components/EditProfileModal';
 import Header from './src/components/Header';
 import LetterDetailView from './src/components/LetterDetailView';
+import LiveMapView from './src/components/LiveMapView';
 import MessagesView from './src/components/MessagesView';
 import NewsFeed from './src/components/NewsFeed';
 import ProfileView from './src/components/ProfileView';
@@ -34,6 +35,7 @@ import { useResponsive } from './src/utils/responsive';
 
 const TABS = [
   { key: 'feed', label: 'Bảng tin', icon: 'newspaper-outline', activeIcon: 'newspaper' },
+  { key: 'map', label: 'Bản đồ', icon: 'map-outline', activeIcon: 'map' },
   { key: 'inbox', label: 'Nội bộ', icon: 'notifications-outline', activeIcon: 'notifications' },
   { key: 'messages', label: 'Tin nhắn', icon: 'chatbubbles-outline', activeIcon: 'chatbubbles' },
   { key: 'sent', label: 'Đã đăng', icon: 'flash-outline', activeIcon: 'flash' },
@@ -232,7 +234,7 @@ export default function App() {
       if (tabKey === 'messages' && isPhone) {
         setSelectedConversationId(null);
       }
-      if (tabKey !== 'profile' && tabKey !== 'messages') {
+      if (tabKey !== 'profile' && tabKey !== 'messages' && tabKey !== 'map') {
         setShowFeed(true);
       }
     },
@@ -507,7 +509,17 @@ export default function App() {
   );
 
   const handleSaveLetter = useCallback(
-    ({ id, postType, recipient, eventTime, category, visibility, title, body }) => {
+    ({
+      id,
+      postType,
+      recipient,
+      eventTime,
+      locationMeta,
+      category,
+      visibility,
+      title,
+      body,
+    }) => {
       if (id) {
         setLetters((prev) =>
           prev.map((item) =>
@@ -517,6 +529,7 @@ export default function App() {
                   postType,
                   recipient,
                   eventTime,
+                  locationMeta,
                   category,
                   visibility,
                   title,
@@ -538,6 +551,7 @@ export default function App() {
           handle: user.handle,
           recipient,
           eventTime,
+          locationMeta,
           postType,
           title,
           body,
@@ -558,7 +572,7 @@ export default function App() {
       setSubViews([]);
       setShowFeed(true);
       setActiveTab(visibility === 'public' ? 'feed' : 'sent');
-      showToast('Đã phát bản tin mới lên Interstellar News!');
+      showToast('Đã phát bản tin mới kèm vị trí lên Interstellar News!');
     },
     [user.name, user.handle, handleResetFilters, showToast],
   );
@@ -598,7 +612,10 @@ export default function App() {
   const shellMaxWidth = isPC ? 1480 : isLaptop ? 1260 : isTablet ? 960 : 600;
   const isSubViewOpen = Boolean(currentSubView);
   const showMainFeedLayer =
-    activeTab !== 'profile' && activeTab !== 'messages' && !isSubViewOpen;
+    activeTab !== 'profile' &&
+    activeTab !== 'messages' &&
+    activeTab !== 'map' &&
+    !isSubViewOpen;
 
   return (
     <SafeAreaProvider>
@@ -882,6 +899,14 @@ export default function App() {
                     onDeleteLetter={handleDeleteLetter}
                     onEditProfile={() => setEditProfileVisible(true)}
                     onMessageUser={handleMessageUser}
+                  />
+                ) : null}
+
+                {!isSubViewOpen && activeTab === 'map' ? (
+                  <LiveMapView
+                    letters={letters}
+                    onSelectLetter={handleOpenLetter}
+                    onOpenCompose={handleStartCompose}
                   />
                 ) : null}
 
