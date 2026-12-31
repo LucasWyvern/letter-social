@@ -36,6 +36,7 @@ export const CATEGORIES = [
   'Công nghệ',
   'Khoa học',
   'Xã hội',
+  'Giáo dục',
 ];
 
 export const POST_TYPES = [

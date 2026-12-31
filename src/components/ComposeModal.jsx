@@ -476,7 +476,7 @@ export default function ComposeModal({ visible, editingLetter, onClose, onSubmit
                     visibility === 'private' && styles.visTextPrivate,
                   ]}
                 >
-                  Tin nội bộ
+                  Chỉ mình tôi
                 </Text>
               </Pressable>
             </View>

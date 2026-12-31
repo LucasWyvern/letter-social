@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SORT_OPTIONS } from '../theme/colors';
 import Footer from './Footer';
@@ -14,6 +14,7 @@ export default function NewsFeed({
   horizontalPadding,
   currentUserHandle,
   followingHandles,
+  hasActiveFilters,
   sortBy,
   onChangeSort,
   onSelectLetter,
@@ -42,6 +43,40 @@ export default function NewsFeed({
   const handleScrollTop = () => {
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
   };
+
+  if (letters.length === 0) {
+    return (
+      <ScrollView
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingHorizontal: horizontalPadding },
+        ]}
+      >
+        <View style={styles.emptyFeed}>
+          <Ionicons name="newspaper-outline" size={36} color="#15527b" />
+          <Text style={styles.emptyFeedText}>
+            Chưa có bài viết nào. Hãy đăng bài đầu tiên!
+          </Text>
+          <View style={styles.emptyActions}>
+            {hasActiveFilters ? (
+              <Pressable onPress={onResetFilters} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>Xóa bộ lọc</Text>
+              </Pressable>
+            ) : null}
+            <Pressable onPress={onOpenCompose} style={styles.primaryBtn}>
+              <Text style={styles.primaryBtnText}>Tạo bài viết</Text>
+            </Pressable>
+          </View>
+        </View>
+        <Footer
+          totalLetters={0}
+          totalLikes={0}
+          onScrollTop={handleScrollTop}
+          onOpenCompose={onOpenCompose}
+        />
+      </ScrollView>
+    );
+  }
 
   return (
     <FlatList
@@ -290,6 +325,23 @@ const styles = StyleSheet.create({
   },
   sortTextActive: {
     color: COLORS.white,
+  },
+  emptyFeed: {
+    padding: 22,
+    borderRadius: 10,
+    backgroundColor: '#eef7ff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  emptyFeedText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#15527b',
+    textAlign: 'center',
   },
   emptyState: {
     alignItems: 'center',

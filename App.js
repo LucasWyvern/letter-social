@@ -12,16 +12,22 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Route, Routes, Link, useLocation, useNavigate } from 'react-router-dom';
+import AuthView from './src/components/AuthView';
 import ComposeModal from './src/components/ComposeModal';
 import EditProfileModal from './src/components/EditProfileModal';
+import Footer from './src/components/Footer';
 import Header from './src/components/Header';
 import LetterDetailView from './src/components/LetterDetailView';
-import LiveMapView from './src/components/LiveMapView';
 import MessagesView from './src/components/MessagesView';
-import NewsFeed from './src/components/NewsFeed';
+import Navigation from './src/components/Navigation';
 import ProfileView from './src/components/ProfileView';
-import RightPanel from './src/components/RightPanel';
 import SidebarNav from './src/components/SidebarNav';
+import AboutPage from './src/pages/AboutPage';
+import CreatePostPage from './src/pages/CreatePostPage';
+import HomePage from './src/pages/HomePage';
+import MapPage from './src/pages/MapPage';
+import ProfilePage from './src/pages/ProfilePage';
 import {
   AUTHOR_PROFILES,
   CURRENT_USER,
@@ -32,23 +38,40 @@ import {
 } from './src/data/mockLetters';
 import { CATEGORIES, COLORS } from './src/theme/colors';
 import { useResponsive } from './src/utils/responsive';
+import {
+  getAllDatabaseUsers,
+  getCurrentSessionUser,
+  logoutUserSession,
+  updateUserProfileInDb,
+} from './src/utils/userDatabase';
 
 const TABS = [
   { key: 'feed', label: 'Bảng tin', icon: 'newspaper-outline', activeIcon: 'newspaper' },
   { key: 'map', label: 'Bản đồ', icon: 'map-outline', activeIcon: 'map' },
-  { key: 'inbox', label: 'Nội bộ', icon: 'notifications-outline', activeIcon: 'notifications' },
   { key: 'messages', label: 'Tin nhắn', icon: 'chatbubbles-outline', activeIcon: 'chatbubbles' },
   { key: 'sent', label: 'Đã đăng', icon: 'flash-outline', activeIcon: 'flash' },
   { key: 'profile', label: 'Hồ sơ', icon: 'person-outline', activeIcon: 'person' },
 ];
 
 const TAB_TITLES = {
-  feed: 'Tin tức & Sự kiện mới nhất',
-  inbox: 'Tin tức nội bộ tòa soạn',
-  sent: 'Bản tin đã đăng',
+  feed: 'Dòng thời gian trực tiếp',
+  sent: 'Bài viết đã đăng',
+};
+
+const ROUTE_BY_TAB = {
+  feed: '/',
+  create: '/create',
+  map: '/map',
+  messages: '/messages',
+  sent: '/sent',
+  profile: '/profile',
+  about: '/about',
 };
 
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const {
     isPhone,
     isTablet,
@@ -59,30 +82,49 @@ export default function App() {
     containerPadding,
   } = useResponsive();
 
-  const [user, setUser] = useState(CURRENT_USER);
+  const [authUser, setAuthUser] = useState(() => getCurrentSessionUser());
+  const user = authUser || CURRENT_USER;
   const [letters, setLetters] = useState(INITIAL_LETTERS);
   const [conversations, setConversations] = useState(INITIAL_CONVERSATIONS);
-  const [selectedConversationId, setSelectedConversationId] = useState('c-1');
+  const [selectedConversationId, setSelectedConversationId] = useState(null);
   const [followingHandles, setFollowingHandles] = useState(INITIAL_FOLLOWING);
   const [followerHandles] = useState(INITIAL_FOLLOWERS);
-  const [activeTab, setActiveTab] = useState('feed');
   const [subViews, setSubViews] = useState([]);
   const [showFeed, setShowFeed] = useState(true);
+  const [showForm, setShowForm] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('Tất cả');
+  const [likedOnly, setLikedOnly] = useState(false);
   const [onlySaved, setOnlySaved] = useState(false);
   const [onlyFollowing, setOnlyFollowing] = useState(false);
   const [sortBy, setSortBy] = useState('newest');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLocation, setSelectedLocation] = useState(null);
   const [composeVisible, setComposeVisible] = useState(false);
   const [editingLetter, setEditingLetter] = useState(null);
   const [editProfileVisible, setEditProfileVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
+  const activeTab = useMemo(() => {
+    const p = location.pathname;
+    if (p === '/') return 'feed';
+    if (p === '/create') return 'create';
+    if (p === '/map') return 'map';
+    if (p === '/messages') return 'messages';
+    if (p === '/sent') return 'sent';
+    if (p === '/profile') return 'profile';
+    if (p === '/about') return 'about';
+    return 'notfound';
+  }, [location.pathname]);
+
+  useEffect(() => {
+    setSubViews([]);
+  }, [location.pathname]);
+
   console.log('Render App');
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = `Interstellar News - ${letters.length} tin tức & sự kiện`;
+      document.title = `Interstellar - ${letters.length} bài đăng`;
     }
   }, [letters.length]);
 
@@ -97,13 +139,17 @@ export default function App() {
   }, []);
 
   const allProfiles = useMemo(() => {
-    const map = { ...AUTHOR_PROFILES, [user.handle]: user };
+    const map = { ...AUTHOR_PROFILES };
+    getAllDatabaseUsers().forEach((dbUser) => {
+      map[dbUser.handle] = dbUser;
+    });
+    map[user.handle] = user;
     letters.forEach((item) => {
       if (!map[item.handle]) {
         map[item.handle] = {
           name: item.author,
           handle: item.handle,
-          role: 'Phóng viên Interstellar News',
+          role: 'Thành viên Interstellar',
           bio: '',
           location: item.recipient || '',
           avatarColor: COLORS.accent,
@@ -114,11 +160,6 @@ export default function App() {
     });
     return map;
   }, [letters, user]);
-
-  const unreadInboxCount = useMemo(
-    () => letters.filter((item) => item.box === 'inbox' && !item.isRead).length,
-    [letters],
-  );
 
   const unreadMessagesCount = useMemo(
     () => conversations.reduce((sum, item) => sum + item.unreadCount, 0),
@@ -158,24 +199,25 @@ export default function App() {
     );
   }, [letters, activeTab]);
 
+  const tabScopedLetters = useMemo(() => {
+    return letters.filter((letter) =>
+      activeTab === 'feed'
+        ? letter.visibility === 'public'
+        : activeTab === 'sent'
+          ? letter.handle === user.handle
+          : true,
+    );
+  }, [letters, activeTab, user.handle]);
+
   const filteredLetters = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    const matched = letters.filter((letter) => {
-      const matchesTab =
-        activeTab === 'feed'
-          ? letter.visibility === 'public'
-          : activeTab === 'inbox'
-            ? letter.recipient === user.name || letter.box === 'inbox'
-            : activeTab === 'sent'
-              ? letter.handle === user.handle
-              : true;
-
-      if (!matchesTab) return false;
-
+    const matched = tabScopedLetters.filter((letter) => {
       if (selectedCategory !== 'Tất cả' && letter.category !== selectedCategory) {
         return false;
       }
+
+      if (likedOnly && !letter.isLiked) return false;
 
       if (onlySaved && !letter.isSaved) return false;
 
@@ -199,16 +241,14 @@ export default function App() {
       return b.order - a.order;
     });
   }, [
-    letters,
-    activeTab,
+    tabScopedLetters,
     selectedCategory,
+    likedOnly,
     onlySaved,
     onlyFollowing,
     followingHandles,
     searchQuery,
     sortBy,
-    user.name,
-    user.handle,
   ]);
 
   const totalLikesInFeed = useMemo(
@@ -217,10 +257,15 @@ export default function App() {
   );
 
   const hasActiveFilters =
-    selectedCategory !== 'Tất cả' || onlySaved || onlyFollowing || Boolean(searchQuery);
+    selectedCategory !== 'Tất cả' ||
+    likedOnly ||
+    onlySaved ||
+    onlyFollowing ||
+    Boolean(searchQuery);
 
   const handleResetFilters = useCallback(() => {
     setSelectedCategory('Tất cả');
+    setLikedOnly(false);
     setOnlySaved(false);
     setOnlyFollowing(false);
     setSearchQuery('');
@@ -230,16 +275,33 @@ export default function App() {
   const handleSelectTab = useCallback(
     (tabKey) => {
       setSubViews([]);
-      setActiveTab(tabKey);
-      if (tabKey === 'messages' && isPhone) {
-        setSelectedConversationId(null);
-      }
+      navigate(ROUTE_BY_TAB[tabKey] || '/');
       if (tabKey !== 'profile' && tabKey !== 'messages' && tabKey !== 'map') {
         setShowFeed(true);
       }
     },
-    [isPhone],
+    [navigate],
   );
+
+  const handleAuthenticated = useCallback(
+    (loggedInUser) => {
+      setAuthUser(loggedInUser);
+      setSubViews([]);
+      navigate('/');
+      setShowFeed(true);
+      showToast(`Chào mừng ${loggedInUser.name} đã đăng nhập!`);
+    },
+    [navigate, showToast],
+  );
+
+  const handleLogout = useCallback(() => {
+    logoutUserSession();
+    setAuthUser(null);
+    setSubViews([]);
+    setShowForm(false);
+    navigate('/');
+    setSelectedConversationId(null);
+  }, [navigate]);
 
   const handleSelectConversation = useCallback((conversationId) => {
     setSelectedConversationId(conversationId);
@@ -297,7 +359,7 @@ export default function App() {
           id: targetId,
           participantName: targetUser.name,
           participantHandle: targetUser.handle,
-          participantRole: targetUser.role || 'Phóng viên',
+          participantRole: targetUser.role || 'Thành viên Interstellar',
           avatarColor: targetUser.avatarColor || COLORS.accent,
           unreadCount: 0,
           messages: [],
@@ -312,9 +374,9 @@ export default function App() {
       }
       setSubViews([]);
       setSelectedConversationId(targetId);
-      setActiveTab('messages');
+      navigate('/messages');
     },
-    [conversations],
+    [conversations, navigate],
   );
 
   const handlePopSubView = useCallback(() => {
@@ -336,7 +398,7 @@ export default function App() {
       if (!handle) return;
       if (handle === user.handle) {
         setSubViews([]);
-        setActiveTab('profile');
+        navigate('/profile');
         return;
       }
       setSubViews((prev) => {
@@ -345,19 +407,12 @@ export default function App() {
         return [...prev, { type: 'author', handle }];
       });
     },
-    [user.handle],
+    [navigate, user.handle],
   );
 
-  const handleOpenRandomLetter = useCallback(() => {
-    const publicPosts = letters.filter((item) => item.visibility === 'public');
-    const pool = publicPosts.length > 0 ? publicPosts : letters;
-    if (pool.length === 0) {
-      showToast('Hiện chưa có bản tin nào để mở.');
-      return;
-    }
-    const randomItem = pool[Math.floor(Math.random() * pool.length)];
-    handleOpenLetter(randomItem.id);
-  }, [letters, handleOpenLetter, showToast]);
+  const handleOpenInlineCreate = useCallback(() => {
+    setShowForm(true);
+  }, []);
 
   const handleToggleLike = useCallback((letterId) => {
     setLetters((prev) =>
@@ -407,7 +462,7 @@ export default function App() {
 
   const handleShareLetter = useCallback(
     async (letter) => {
-      const shareText = `[Interstellar News] "${letter.title}" — ${letter.author} (${letter.recipient})\n\n${letter.body}`;
+      const shareText = `[Interstellar] "${letter.title}" — ${letter.author} (${letter.recipient})\n\n${letter.body}`;
       try {
         if (
           Platform.OS === 'web' &&
@@ -436,15 +491,6 @@ export default function App() {
       ),
     );
   }, []);
-
-  const handleMarkAllRead = useCallback(() => {
-    setLetters((prev) =>
-      prev.map((item) =>
-        item.box === 'inbox' ? { ...item, isRead: true } : item,
-      ),
-    );
-    showToast('Đã đánh dấu tất cả tin nội bộ là đã đọc.');
-  }, [showToast]);
 
   const handleAddReply = useCallback(
     (letterId, replyBody) => {
@@ -570,18 +616,26 @@ export default function App() {
       });
       handleResetFilters();
       setSubViews([]);
+      setSelectedLocation(null);
       setShowFeed(true);
-      setActiveTab(visibility === 'public' ? 'feed' : 'sent');
-      showToast('Đã phát bản tin mới kèm vị trí lên Interstellar News!');
+      navigate(visibility === 'public' ? '/' : '/sent');
+      showToast('Đã đăng bài mới lên Interstellar!');
     },
-    [user.name, user.handle, handleResetFilters, showToast],
+    [user.name, user.handle, handleResetFilters, navigate, showToast],
   );
 
   const handleUpdateProfile = useCallback(
     (updatedProfile) => {
       const prevName = user.name;
       const prevHandle = user.handle;
-      setUser(updatedProfile);
+      const persisted = authUser?.email
+        ? updateUserProfileInDb(authUser.email, updatedProfile) || {
+            ...authUser,
+            ...updatedProfile,
+          }
+        : updatedProfile;
+
+      setAuthUser(persisted);
       setLetters((prev) =>
         prev.map((item) => {
           const isOwnPost = item.handle === prevHandle;
@@ -590,32 +644,83 @@ export default function App() {
             reply.author === prevName || reply.authorHandle === prevHandle
               ? {
                   ...reply,
-                  author: updatedProfile.name,
-                  authorHandle: updatedProfile.handle,
+                  author: persisted.name,
+                  authorHandle: persisted.handle,
                 }
               : reply,
           );
           return {
             ...item,
-            author: isOwnPost ? updatedProfile.name : item.author,
-            handle: isOwnPost ? updatedProfile.handle : item.handle,
-            recipient: isAddressedToUser ? updatedProfile.name : item.recipient,
+            author: isOwnPost ? persisted.name : item.author,
+            handle: isOwnPost ? persisted.handle : item.handle,
+            recipient: isAddressedToUser ? persisted.name : item.recipient,
             replies: updatedReplies,
           };
         }),
       );
-      showToast('Đã cập nhật hồ sơ cá nhân!');
+      showToast('Đã cập nhật & lưu hồ sơ vào cơ sở dữ liệu!');
     },
-    [user.name, user.handle, showToast],
+    [authUser, user.name, user.handle, showToast],
   );
 
-  const shellMaxWidth = isPC ? 1480 : isLaptop ? 1260 : isTablet ? 960 : 600;
+  if (!authUser) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.authSafeArea} edges={['top', 'bottom']}>
+          <StatusBar style="light" />
+          <AuthView onAuthenticated={handleAuthenticated} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  const shellMaxWidth = isPC ? 1400 : isLaptop ? 1200 : isTablet ? 960 : 600;
   const isSubViewOpen = Boolean(currentSubView);
-  const showMainFeedLayer =
-    activeTab !== 'profile' &&
-    activeTab !== 'messages' &&
-    activeTab !== 'map' &&
-    !isSubViewOpen;
+
+  const renderHomeFeed = (feedTitle) => (
+    <HomePage
+      title={feedTitle}
+      searchQuery={searchQuery}
+      onChangeSearchQuery={setSearchQuery}
+      showForm={showForm}
+      onToggleForm={() => setShowForm((v) => !v)}
+      showFeed={showFeed}
+      onToggleFeed={() => setShowFeed((prev) => !prev)}
+      likedOnly={likedOnly}
+      onToggleLikedOnly={() => setLikedOnly((prev) => !prev)}
+      onlyFollowing={onlyFollowing}
+      onToggleOnlyFollowing={() => setOnlyFollowing((prev) => !prev)}
+      onlySaved={onlySaved}
+      onToggleOnlySaved={() => setOnlySaved((prev) => !prev)}
+      hasActiveFilters={hasActiveFilters}
+      onResetFilters={handleResetFilters}
+      selectedCategory={selectedCategory}
+      onSelectCategory={setSelectedCategory}
+      filteredLetters={filteredLetters}
+      tabScopedLetters={tabScopedLetters}
+      latestBreakingPost={latestBreakingPost}
+      totalLikesInFeed={totalLikesInFeed}
+      feedColumns={feedColumns}
+      containerPadding={containerPadding}
+      userHandle={user.handle}
+      followingHandles={followingHandles}
+      sortBy={sortBy}
+      onChangeSort={setSortBy}
+      showMarkAllRead={false}
+      onSelectLetter={handleOpenLetter}
+      onOpenProfile={handleOpenProfile}
+      onToggleLike={handleToggleLike}
+      onToggleSave={handleToggleSave}
+      onToggleFollow={handleToggleFollow}
+      onShareLetter={handleShareLetter}
+      onEditLetter={handleStartEdit}
+      onDeleteLetter={handleDeleteLetter}
+      onToggleRead={handleToggleRead}
+      onSaveLetter={handleSaveLetter}
+      onOpenCompose={handleOpenInlineCreate}
+      initialLocation={selectedLocation}
+    />
+  );
 
   return (
     <SafeAreaProvider>
@@ -626,25 +731,22 @@ export default function App() {
             <SidebarNav
               tabs={TABS}
               activeTab={activeTab}
-              unreadCount={unreadInboxCount}
               unreadMessagesCount={unreadMessagesCount}
               user={user}
               isPC={isPC}
               onSelectTab={handleSelectTab}
-              onOpenCompose={handleStartCompose}
             />
           ) : null}
 
           <View style={styles.mainColumn}>
             <Header
-              totalPosts={letters.length}
-              unreadCount={unreadInboxCount}
               isDesktop={isDesktop}
               isPhone={isPhone}
-              onOpenInbox={() => handleSelectTab('inbox')}
-              onOpenRandom={handleOpenRandomLetter}
-              onOpenCompose={handleStartCompose}
+              onOpenCompose={() => navigate('/create')}
+              onLogout={handleLogout}
             />
+
+            <Navigation />
 
             {toastMessage ? (
               <View style={styles.toastBanner}>
@@ -658,201 +760,108 @@ export default function App() {
                 <View
                   style={[
                     styles.feedLayer,
-                    !showMainFeedLayer && styles.hiddenLayer,
+                    isSubViewOpen && styles.hiddenLayer,
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.controlsArea,
-                      { paddingHorizontal: containerPadding },
-                    ]}
-                  >
-                    <View style={styles.searchBar}>
-                      <Ionicons
-                        name="search-outline"
-                        size={18}
-                        color={COLORS.inkLight}
-                      />
-                      <TextInput
-                        style={styles.searchInput}
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                        placeholder="Tìm tin tức, sự kiện, khu vực hoặc phóng viên..."
-                        placeholderTextColor={COLORS.inkLight}
-                      />
-                      {searchQuery ? (
-                        <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-                          <Ionicons
-                            name="close-circle"
-                            size={18}
-                            color={COLORS.inkLight}
-                          />
-                        </Pressable>
-                      ) : null}
-                    </View>
-
-                    <View style={styles.quickActionBar}>
-                      <View style={styles.quickActionsLeft}>
-                        <Pressable
-                          onPress={() => setShowFeed((prev) => !prev)}
-                          style={[styles.toolBtn, !showFeed && styles.toolBtnActive]}
-                        >
-                          <Ionicons
-                            name={showFeed ? 'eye-off-outline' : 'eye-outline'}
-                            size={14}
-                            color={!showFeed ? COLORS.white : COLORS.ink}
-                          />
-                          <Text
-                            style={[
-                              styles.toolBtnText,
-                              !showFeed && styles.toolBtnTextActive,
-                            ]}
-                          >
-                            {showFeed ? 'Ẩn bảng tin' : 'Hiện bảng tin'}
-                          </Text>
-                        </Pressable>
-
-                        <Pressable
-                          onPress={() => setOnlyFollowing((prev) => !prev)}
-                          style={[styles.toolBtn, onlyFollowing && styles.toolBtnBlue]}
-                        >
-                          <Ionicons
-                            name="people-outline"
-                            size={14}
-                            color={onlyFollowing ? COLORS.white : COLORS.inkMuted}
-                          />
-                          <Text
-                            style={[
-                              styles.toolBtnText,
-                              onlyFollowing && styles.toolBtnTextActive,
-                            ]}
-                          >
-                            Đang theo dõi
-                          </Text>
-                        </Pressable>
-
-                        <Pressable
-                          onPress={() => setOnlySaved((prev) => !prev)}
-                          style={[styles.toolBtn, onlySaved && styles.toolBtnGold]}
-                        >
-                          <Ionicons
-                            name={onlySaved ? 'bookmark' : 'bookmark-outline'}
-                            size={14}
-                            color={onlySaved ? COLORS.white : COLORS.inkMuted}
-                          />
-                          <Text
-                            style={[
-                              styles.toolBtnText,
-                              onlySaved && styles.toolBtnTextActive,
-                            ]}
-                          >
-                            Đã lưu
-                          </Text>
-                        </Pressable>
-
-                        {hasActiveFilters ? (
-                          <Pressable
-                            onPress={handleResetFilters}
-                            style={styles.resetFilterBtn}
-                          >
-                            <Ionicons
-                              name="refresh-outline"
-                              size={14}
-                              color={COLORS.live}
-                            />
-                            <Text style={styles.resetFilterText}>Xóa lọc</Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    </View>
-
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.categoryScroll}
-                    >
-                      {CATEGORIES.map((category) => {
-                        const isActive = selectedCategory === category;
-                        return (
-                          <Pressable
-                            key={category}
-                            onPress={() => setSelectedCategory(category)}
-                            style={[
-                              styles.categoryChip,
-                              isActive && styles.categoryChipActive,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.categoryText,
-                                isActive && styles.categoryTextActive,
-                              ]}
-                            >
-                              {category}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
-                  </View>
-
-                  <View style={styles.contentArea}>
-                    {showFeed ? (
-                      <NewsFeed
-                        title={TAB_TITLES[activeTab]}
-                        letters={filteredLetters}
-                        breakingPost={latestBreakingPost}
-                        totalLikes={totalLikesInFeed}
-                        numColumns={feedColumns}
-                        horizontalPadding={containerPadding}
-                        currentUserHandle={user.handle}
-                        followingHandles={followingHandles}
-                        sortBy={sortBy}
-                        onChangeSort={setSortBy}
-                        onSelectLetter={handleOpenLetter}
-                        onOpenProfile={handleOpenProfile}
-                        onToggleLike={handleToggleLike}
-                        onToggleSave={handleToggleSave}
-                        onToggleFollow={handleToggleFollow}
-                        onShareLetter={handleShareLetter}
-                        onEditLetter={handleStartEdit}
-                        onDeleteLetter={handleDeleteLetter}
-                        onToggleRead={handleToggleRead}
-                        onMarkAllRead={handleMarkAllRead}
-                        showMarkAllRead={
-                          activeTab === 'inbox' && unreadInboxCount > 0
-                        }
-                        onResetFilters={handleResetFilters}
-                        onOpenCompose={handleStartCompose}
-                      />
-                    ) : (
-                      <View style={styles.hiddenFeedBox}>
-                        <Ionicons
-                          name="eye-off-outline"
-                          size={40}
-                          color={COLORS.inkLight}
+                  <Routes>
+                    <Route path="/" element={renderHomeFeed(TAB_TITLES.feed)} />
+                    <Route
+                      path="/create"
+                      element={
+                        <CreatePostPage
+                          onAddPost={handleSaveLetter}
+                          selectedLocation={selectedLocation}
+                          onClearLocation={() => setSelectedLocation(null)}
+                          totalLetters={letters.length}
+                          totalLikes={totalLikesInFeed}
                         />
-                        <Text style={styles.hiddenFeedTitle}>
-                          Bảng tin đang được ẩn
-                        </Text>
-                        <Text style={styles.hiddenFeedDesc}>
-                          Component NewsFeed đã unmount khỏi cây giao diện (xem
-                          Console để quan sát effect cleanup).
-                        </Text>
-                        <Pressable
-                          onPress={() => setShowFeed(true)}
-                          style={styles.showFeedBtn}
+                      }
+                    />
+                    <Route
+                      path="/map"
+                      element={
+                        <MapPage
+                          letters={letters}
+                          selectedLocation={selectedLocation}
+                          onChooseLocation={setSelectedLocation}
+                          onSelectLetter={handleOpenLetter}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/messages"
+                      element={
+                        <MessagesView
+                          conversations={conversations}
+                          selectedConversationId={selectedConversationId}
+                          currentUserHandle={user.handle}
+                          onSelectConversation={handleSelectConversation}
+                          onSendMessage={handleSendMessage}
+                          onOpenProfile={handleOpenProfile}
+                          onMarkAllMessagesRead={handleMarkAllMessagesRead}
+                        />
+                      }
+                    />
+                    <Route path="/sent" element={renderHomeFeed(TAB_TITLES.sent)} />
+                    <Route
+                      path="/profile"
+                      element={
+                        <ProfilePage
+                          user={user}
+                          letters={letters}
+                          followingHandles={followingHandles}
+                          followerHandles={followerHandles}
+                          allProfiles={allProfiles}
+                          feedColumns={feedColumns}
+                          containerPadding={containerPadding}
+                          onSelectLetter={handleOpenLetter}
+                          onOpenProfile={handleOpenProfile}
+                          onToggleLike={handleToggleLike}
+                          onToggleSave={handleToggleSave}
+                          onToggleFollow={handleToggleFollow}
+                          onShareLetter={handleShareLetter}
+                          onEditLetter={handleStartEdit}
+                          onDeleteLetter={handleDeleteLetter}
+                          onOpenEditProfile={() => setEditProfileVisible(true)}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/about"
+                      element={
+                        <AboutPage
+                          user={user}
+                          totalLetters={letters.length}
+                          totalLikes={totalLikesInFeed}
+                        />
+                      }
+                    />
+                    <Route
+                      path="*"
+                      element={
+                        <ScrollView
+                          contentContainerStyle={[
+                            styles.notFoundBox,
+                            { paddingHorizontal: containerPadding },
+                          ]}
                         >
-                          <Ionicons
-                            name="eye-outline"
-                            size={16}
-                            color={COLORS.white}
+                          <Ionicons name="compass-outline" size={44} color={COLORS.inkLight} />
+                          <Text style={styles.notFoundTitle}>Không tìm thấy trang.</Text>
+                          <Text style={styles.notFoundDesc}>
+                            Đường dẫn "{location.pathname}" không tồn tại trong Interstellar.
+                          </Text>
+                          <Link to="/" style={styles.notFoundLink}>
+                            Quay về Trang chủ
+                          </Link>
+                          <Footer
+                            totalLetters={letters.length}
+                            totalLikes={totalLikesInFeed}
+                            onScrollTop={() => navigate('/')}
                           />
-                          <Text style={styles.showFeedBtnText}>Hiện bảng tin</Text>
-                        </Pressable>
-                      </View>
-                    )}
-                  </View>
+                        </ScrollView>
+                      }
+                    />
+                  </Routes>
                 </View>
 
                 {currentSubView?.type === 'article' && detailLetter ? (
@@ -901,87 +910,14 @@ export default function App() {
                     onMessageUser={handleMessageUser}
                   />
                 ) : null}
-
-                {!isSubViewOpen && activeTab === 'map' ? (
-                  <LiveMapView
-                    letters={letters}
-                    onSelectLetter={handleOpenLetter}
-                    onOpenCompose={handleStartCompose}
-                  />
-                ) : null}
-
-                {!isSubViewOpen && activeTab === 'messages' ? (
-                  <MessagesView
-                    conversations={conversations}
-                    selectedConversationId={selectedConversationId}
-                    currentUserHandle={user.handle}
-                    onSelectConversation={handleSelectConversation}
-                    onSendMessage={handleSendMessage}
-                    onOpenProfile={handleOpenProfile}
-                    onMarkAllMessagesRead={handleMarkAllMessagesRead}
-                  />
-                ) : null}
-
-                {!isSubViewOpen && activeTab === 'profile' ? (
-                  <ProfileView
-                    profileUser={user}
-                    currentUser={user}
-                    isOwnProfile
-                    isFollowingProfile={false}
-                    letters={letters}
-                    followingHandles={followingHandles}
-                    followerHandles={followerHandles}
-                    allProfiles={allProfiles}
-                    numColumns={feedColumns}
-                    horizontalPadding={containerPadding}
-                    onSelectLetter={handleOpenLetter}
-                    onOpenProfile={handleOpenProfile}
-                    onToggleLike={handleToggleLike}
-                    onToggleSave={handleToggleSave}
-                    onToggleFollow={handleToggleFollow}
-                    onShareLetter={handleShareLetter}
-                    onEditLetter={handleStartEdit}
-                    onDeleteLetter={handleDeleteLetter}
-                    onEditProfile={() => setEditProfileVisible(true)}
-                  />
-                ) : null}
               </View>
-
-              {isPC ? (
-                <RightPanel
-                  letters={letters}
-                  selectedCategory={selectedCategory}
-                  onSelectCategory={(cat) => {
-                    setSubViews([]);
-                    setSelectedCategory(cat);
-                    setActiveTab('feed');
-                    setShowFeed(true);
-                  }}
-                  onSelectLetter={handleOpenLetter}
-                />
-              ) : null}
             </View>
-
-            {!isDesktop && showMainFeedLayer ? (
-              <Pressable
-                onPress={handleStartCompose}
-                style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
-                accessibilityLabel="Đăng tin mới"
-              >
-                <Ionicons name="add" size={24} color={COLORS.white} />
-              </Pressable>
-            ) : null}
 
             {!isDesktop ? (
               <View style={styles.bottomNav}>
                 {TABS.map((tab) => {
                   const isActive = !isSubViewOpen && activeTab === tab.key;
-                  const badgeCount =
-                    tab.key === 'inbox'
-                      ? unreadInboxCount
-                      : tab.key === 'messages'
-                        ? unreadMessagesCount
-                        : 0;
+                  const badgeCount = tab.key === 'messages' ? unreadMessagesCount : 0;
                   return (
                     <Pressable
                       key={tab.key}
@@ -1042,6 +978,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
+  authSafeArea: {
+    flex: 1,
+    backgroundColor: COLORS.cosmic,
+  },
   viewportShell: {
     flex: 1,
     width: '100%',
@@ -1052,18 +992,22 @@ const styles = StyleSheet.create({
   mainColumn: {
     flex: 1,
     minWidth: 0,
+    minHeight: 0,
     backgroundColor: COLORS.bg,
   },
   workspaceBody: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
   },
   centerColumn: {
     flex: 1,
     minWidth: 0,
+    minHeight: 0,
   },
   feedLayer: {
     flex: 1,
+    minHeight: 0,
   },
   hiddenLayer: {
     display: 'none',
@@ -1145,6 +1089,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.gold,
     borderColor: COLORS.gold,
   },
+  toolBtnLiked: {
+    backgroundColor: COLORS.live,
+    borderColor: COLORS.live,
+  },
   toolBtnText: {
     fontSize: 12,
     fontWeight: '600',
@@ -1167,10 +1115,27 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.live,
   },
-  categoryScroll: {
+  topicCounterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
     paddingTop: 10,
     paddingBottom: 6,
+  },
+  topicLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.inkMuted,
+  },
+  categoryScroll: {
     gap: 8,
+    paddingVertical: 2,
+  },
+  postCounterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.inkMuted,
   },
   categoryChip: {
     paddingHorizontal: 13,
@@ -1292,5 +1257,31 @@ const styles = StyleSheet.create({
   navLabelActive: {
     color: COLORS.accent,
     fontWeight: '700',
+  },
+  notFoundBox: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    gap: 10,
+  },
+  notFoundTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.ink,
+  },
+  notFoundDesc: {
+    fontSize: 13.5,
+    color: COLORS.inkMuted,
+    textAlign: 'center',
+  },
+  notFoundLink: {
+    marginTop: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: COLORS.accent,
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+    textDecorationLine: 'none',
   },
 });

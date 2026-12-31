@@ -6,12 +6,10 @@ import { getInitials } from '../utils/userHelpers';
 export default function SidebarNav({
   tabs,
   activeTab,
-  unreadCount,
   unreadMessagesCount,
   user,
   isPC,
   onSelectTab,
-  onOpenCompose,
 }) {
   return (
     <View style={[styles.sidebar, isPC && styles.sidebarWide]}>
@@ -20,28 +18,15 @@ export default function SidebarNav({
           <Ionicons name="planet" size={20} color={COLORS.white} />
         </View>
         <View style={styles.brandTextWrap}>
-          <Text style={styles.brandName}>Interstellar News</Text>
-          <Text style={styles.brandTag}>Fast Social Newsroom</Text>
+          <Text style={styles.brandName}>Interstellar</Text>
+          <Text style={styles.brandTag}>Real-time Social</Text>
         </View>
       </View>
-
-      <Pressable
-        onPress={onOpenCompose}
-        style={({ pressed }) => [styles.composeCta, pressed && styles.pressed]}
-      >
-        <Ionicons name="flash" size={16} color={COLORS.white} />
-        <Text style={styles.composeCtaText}>Đăng tin nhanh</Text>
-      </Pressable>
 
       <View style={styles.navList}>
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
-          const badgeCount =
-            tab.key === 'inbox'
-              ? unreadCount
-              : tab.key === 'messages'
-                ? unreadMessagesCount
-                : 0;
+          const badgeCount = tab.key === 'messages' ? unreadMessagesCount : 0;
           return (
             <Pressable
               key={tab.key}
@@ -133,21 +118,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 1,
   },
-  composeCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    backgroundColor: COLORS.accent,
-    paddingVertical: 11,
-    borderRadius: 12,
-    marginBottom: 18,
-  },
-  composeCtaText: {
-    color: COLORS.white,
-    fontSize: 14,
-    fontWeight: '700',
-  },
   navList: {
     flex: 1,
     gap: 6,
@@ -218,8 +188,5 @@ const styles = StyleSheet.create({
   userHandle: {
     color: '#94A3B8',
     fontSize: 11,
-  },
-  pressed: {
-    opacity: 0.88,
   },
 });

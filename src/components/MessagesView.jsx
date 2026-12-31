@@ -24,7 +24,9 @@ export default function MessagesView({
   onOpenProfile,
   onMarkAllMessagesRead,
 }) {
-  const { isPhone } = useResponsive();
+  const { width } = useResponsive();
+  const isSplitView = width >= 900;
+
   const [searchText, setSearchText] = useState('');
   const [draft, setDraft] = useState('');
 
@@ -42,11 +44,9 @@ export default function MessagesView({
   }, [conversations, searchText]);
 
   const activeConversation = useMemo(() => {
-    if (!selectedConversationId) {
-      return isPhone ? null : filteredConversations[0] || conversations[0] || null;
-    }
+    if (!selectedConversationId) return null;
     return conversations.find((c) => c.id === selectedConversationId) || null;
-  }, [conversations, filteredConversations, selectedConversationId, isPhone]);
+  }, [conversations, selectedConversationId]);
 
   const totalUnread = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
 
@@ -57,17 +57,19 @@ export default function MessagesView({
     setDraft('');
   };
 
-  const showListPane = !isPhone || !activeConversation;
-  const showChatPane = !isPhone || Boolean(activeConversation);
+  const showListPane = isSplitView || !activeConversation;
+  const showChatPane = isSplitView || Boolean(activeConversation);
 
   return (
     <View style={styles.container}>
       {showListPane ? (
-        <View style={[styles.listPane, !isPhone && styles.listPaneSplit]}>
+        <View style={[styles.listPane, isSplitView && styles.listPaneSplit]}>
           <View style={styles.listHeader}>
             <View>
-              <Text style={styles.listTitle}>Tin nhắn ({conversations.length})</Text>
-              <Text style={styles.listSubtitle}>Trao đổi nhanh trong tòa soạn</Text>
+              <Text style={styles.listTitle}>
+                Tin nhắn ({conversations.length})
+              </Text>
+              <Text style={styles.listSubtitle}>Nhắn tin trực tiếp với cộng đồng</Text>
             </View>
             {totalUnread > 0 ? (
               <Pressable onPress={onMarkAllMessagesRead} style={styles.markReadBtn}>
@@ -83,7 +85,7 @@ export default function MessagesView({
               style={styles.searchInput}
               value={searchText}
               onChangeText={setSearchText}
-              placeholder="Tìm đồng nghiệp hoặc tin nhắn..."
+              placeholder="Tìm người dùng hoặc tin nhắn..."
               placeholderTextColor={COLORS.inkLight}
             />
             {searchText ? (
@@ -105,7 +107,7 @@ export default function MessagesView({
                   onPress={() => onSelectConversation(item.id)}
                   style={[
                     styles.convItem,
-                    isSelected && !isPhone && styles.convItemSelected,
+                    isSelected && isSplitView && styles.convItemSelected,
                     item.unreadCount > 0 && styles.convItemUnread,
                   ]}
                 >
@@ -166,15 +168,15 @@ export default function MessagesView({
           {activeConversation ? (
             <>
               <View style={styles.chatHeader}>
-                {isPhone ? (
-                  <Pressable
-                    onPress={() => onSelectConversation(null)}
-                    style={styles.backBtn}
-                    hitSlop={8}
-                  >
-                    <Ionicons name="arrow-back" size={19} color={COLORS.ink} />
-                  </Pressable>
-                ) : null}
+                <Pressable
+                  onPress={() => onSelectConversation(null)}
+                  style={styles.backBtn}
+                  hitSlop={8}
+                  accessibilityLabel="Quay lại tin nhắn chung"
+                >
+                  <Ionicons name="arrow-back" size={17} color={COLORS.ink} />
+                  <Text style={styles.backBtnText}>Tin nhắn chung</Text>
+                </Pressable>
 
                 <Pressable
                   onPress={() => onOpenProfile(activeConversation.participantHandle)}
@@ -198,17 +200,9 @@ export default function MessagesView({
                       {activeConversation.participantName}
                     </Text>
                     <Text style={styles.chatSub} numberOfLines={1}>
-                      {activeConversation.participantHandle} •{' '}
-                      {activeConversation.participantRole || 'Phóng viên'}
+                      {activeConversation.participantHandle}
                     </Text>
                   </View>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => onOpenProfile(activeConversation.participantHandle)}
-                  style={styles.viewProfileChip}
-                >
-                  <Text style={styles.viewProfileChipText}>Trang cá nhân</Text>
                 </Pressable>
               </View>
 
@@ -277,7 +271,7 @@ export default function MessagesView({
               <Ionicons name="chatbubble-ellipses-outline" size={42} color={COLORS.inkLight} />
               <Text style={styles.emptyChatTitle}>Chọn một cuộc trò chuyện</Text>
               <Text style={styles.emptyChatDesc}>
-                Trao đổi tin nóng, ảnh hiện trường và điều phối bài viết trực tiếp.
+                Gửi tin nhắn trực tiếp và chia sẻ thông tin nhanh chóng theo thời gian thực.
               </Text>
             </View>
           )}
@@ -291,15 +285,22 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     flexDirection: 'row',
+    minHeight: 0,
+    height: '100%',
     backgroundColor: COLORS.bg,
   },
   listPane: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 0,
     backgroundColor: COLORS.surface,
   },
   listPaneSplit: {
-    flex: 0,
-    width: 300,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 320,
+    width: 320,
+    minHeight: 0,
     borderRightWidth: 1,
     borderRightColor: COLORS.borderLight,
   },
@@ -387,6 +388,7 @@ const styles = StyleSheet.create({
   },
   convBody: {
     flex: 1,
+    minWidth: 0,
     gap: 3,
   },
   convTopRow: {
@@ -436,54 +438,25 @@ const styles = StyleSheet.create({
   },
   chatPane: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 0,
     backgroundColor: COLORS.bg,
   },
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 10,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
   },
   backBtn: {
-    padding: 6,
-    borderRadius: 999,
-    backgroundColor: COLORS.surfaceSoft,
-  },
-  chatProfileTrigger: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-  },
-  chatAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  chatAvatarText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  chatHeaderInfo: {
-    flex: 1,
-  },
-  chatName: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: COLORS.ink,
-  },
-  chatSub: {
-    fontSize: 11.5,
-    color: COLORS.inkLight,
-  },
-  viewProfileChip: {
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
@@ -491,10 +464,43 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
-  viewProfileChipText: {
-    fontSize: 11.5,
+  backBtnText: {
+    fontSize: 12,
     fontWeight: '700',
+    color: COLORS.ink,
+  },
+  chatProfileTrigger: {
+    flex: 1,
+    minWidth: 140,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  chatAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  chatAvatarText: {
+    color: COLORS.white,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  chatHeaderInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  chatName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.ink,
+  },
+  chatSub: {
+    fontSize: 11.5,
     color: COLORS.accent,
+    fontWeight: '600',
   },
   messagesScroll: {
     flex: 1,

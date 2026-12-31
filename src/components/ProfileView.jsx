@@ -184,6 +184,14 @@ export default function ProfileView({
               </View>
               <Text style={styles.name}>{profileUser.name}</Text>
               <Text style={styles.handle}>{profileUser.handle}</Text>
+              {isOwnProfile && profileUser.email ? (
+                <View style={styles.emailBadgeRow}>
+                  <Ionicons name="mail-outline" size={13} color={COLORS.sage} />
+                  <Text style={styles.emailBadgeText}>
+                    {profileUser.email} • Đã xác minh
+                  </Text>
+                </View>
+              ) : null}
               {profileUser.bio ? <Text style={styles.bio}>{profileUser.bio}</Text> : null}
               {profileUser.location ? (
                 <View style={styles.locationRow}>
@@ -553,6 +561,21 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: COLORS.inkLight,
     marginTop: 2,
+  },
+  emailBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: COLORS.sageSoft,
+  },
+  emailBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.sage,
   },
   bio: {
     fontSize: 13.5,

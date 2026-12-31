@@ -1,4 +1,4 @@
-name: Deploy Interstellar News to GitHub Pages
+name: Deploy Interstellar to GitHub Pages
 
 on:
   push:

@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme/colors';
 import MapboxMapView from './MapboxMapView';
 
-const PREVIEW_CHAR_LIMIT = 110;
+const PREVIEW_CHAR_LIMIT = 120;
 
 function LetterCard({
   letter,
@@ -34,9 +34,9 @@ function LetterCard({
   const isBreaking = letter.postType === 'breaking';
   const isEvent = letter.postType === 'event';
 
-  const hasLongBody = letter.body.length > PREVIEW_CHAR_LIMIT;
-  const previewBody = hasLongBody
-    ? `${letter.body.slice(0, PREVIEW_CHAR_LIMIT).trimEnd()}...`
+  const isLongPost = letter.body.length > PREVIEW_CHAR_LIMIT;
+  const previewBody = isLongPost
+    ? `${letter.body.slice(0, PREVIEW_CHAR_LIMIT)}...`
     : letter.body;
 
   const previewReplies = letter.replies.slice(0, 2);
@@ -83,7 +83,7 @@ function LetterCard({
           {isPrivate ? (
             <View style={styles.privateBadge}>
               <Ionicons name="lock-closed-outline" size={11} color={COLORS.gold} />
-              <Text style={styles.privateText}>Nội bộ</Text>
+              <Text style={styles.privateText}>Riêng tư</Text>
             </View>
           ) : null}
 
@@ -161,28 +161,30 @@ function LetterCard({
 
       <Pressable onPress={() => onPress(letter.id)}>
         <Text style={styles.body}>
-          {isExpandedInline ? letter.body : previewBody}
+          {isExpandedInline || !isLongPost ? letter.body : previewBody}
         </Text>
       </Pressable>
 
-      <View style={styles.seeMoreBar}>
-        <Pressable
-          onPress={() => setIsExpandedInline((prev) => !prev)}
-          style={styles.seeMoreChoiceBtn}
-          hitSlop={6}
-        >
-          <Ionicons
-            name={isExpandedInline ? 'chevron-up-outline' : 'chevron-down-outline'}
-            size={14}
-            color={COLORS.accent}
-          />
-          <Text style={styles.seeMoreText}>
-            {isExpandedInline ? 'Thu gọn' : 'Xem thêm'}
-          </Text>
-        </Pressable>
-      </View>
+      {isLongPost ? (
+        <View style={styles.seeMoreBar}>
+          <Pressable
+            onPress={() => setIsExpandedInline((prev) => !prev)}
+            style={styles.seeMoreChoiceBtn}
+            hitSlop={6}
+          >
+            <Ionicons
+              name={isExpandedInline ? 'chevron-up-outline' : 'chevron-down-outline'}
+              size={14}
+              color={COLORS.accent}
+            />
+            <Text style={styles.seeMoreText}>
+              {isExpandedInline ? 'Thu gọn' : 'Xem thêm'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
-      {isExpandedInline ? (
+      {isExpandedInline && isLongPost ? (
         <View style={styles.inlineCommentsBox}>
           <View style={styles.inlineCommentsHeader}>
             <Text style={styles.inlineCommentsTitle}>
@@ -265,13 +267,8 @@ function LetterCard({
             style={[styles.actionBtn, letter.isLiked && styles.likedBtn]}
             hitSlop={8}
           >
-            <Ionicons
-              name={letter.isLiked ? 'heart' : 'heart-outline'}
-              size={15}
-              color={letter.isLiked ? COLORS.live : COLORS.inkMuted}
-            />
             <Text style={[styles.actionText, letter.isLiked && styles.likedText]}>
-              {letter.likes}
+              {letter.isLiked ? '♥ Đã thích' : '♡ Thích'} ({letter.likes})
             </Text>
           </Pressable>
 

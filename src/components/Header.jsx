@@ -3,13 +3,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../theme/colors';
 
 export default function Header({
-  totalPosts,
-  unreadCount,
   isDesktop,
   isPhone,
-  onOpenInbox,
-  onOpenRandom,
   onOpenCompose,
+  onLogout,
 }) {
   return (
     <View style={[styles.topHeader, isDesktop && styles.desktopHeader]}>
@@ -21,54 +18,33 @@ export default function Header({
             </View>
           ) : null}
           <Text style={[styles.brandTitle, isPhone && styles.brandTitlePhone]}>
-            {isDesktop ? 'Bảng tin Thời gian thực' : 'Interstellar News'}
+            {isDesktop ? 'Bảng tin Thời gian thực' : 'Interstellar'}
           </Text>
-          <View style={styles.livePill}>
-            <View style={styles.liveDot} />
-            <Text style={styles.livePillText}>LIVE</Text>
-          </View>
-          {!isPhone ? (
-            <View style={styles.countPill}>
-              <Text style={styles.countPillText}>{totalPosts} bản tin</Text>
-            </View>
-          ) : null}
         </View>
         <Text style={styles.brandSubtitle} numberOfLines={1}>
-          Tin tức & sự kiện cập nhật nhanh nhất • Mọi lúc mọi nơi
+          Cập nhật nhanh nhất • Chia sẻ tức thì mọi nơi
         </Text>
       </View>
 
       <View style={styles.headerButtons}>
-        <Pressable
-          onPress={onOpenRandom}
-          style={({ pressed }) => [styles.iconActionBtn, pressed && styles.pressed]}
-          accessibilityLabel="Đọc tin nổi bật ngẫu nhiên"
-        >
-          <Ionicons name="flash-outline" size={18} color={COLORS.accent} />
-          {isDesktop ? <Text style={styles.iconBtnLabel}>Tin nhanh</Text> : null}
-        </Pressable>
+        {onOpenCompose ? (
+          <Pressable
+            onPress={onOpenCompose}
+            style={({ pressed }) => [styles.postBtn, pressed && styles.pressed]}
+            accessibilityLabel="Đăng bài mới"
+          >
+            <Ionicons name="flash" size={15} color={COLORS.white} />
+            {!isPhone ? <Text style={styles.postBtnText}>Đăng ngay</Text> : null}
+          </Pressable>
+        ) : null}
 
         <Pressable
-          onPress={onOpenInbox}
-          style={({ pressed }) => [styles.iconActionBtn, pressed && styles.pressed]}
-          accessibilityLabel="Mở hộp tin nội bộ"
+          onPress={onLogout}
+          style={({ pressed }) => [styles.logoutBtn, pressed && styles.pressed]}
+          accessibilityLabel="Đăng xuất tài khoản"
         >
-          <Ionicons name="notifications-outline" size={18} color={COLORS.ink} />
-          {unreadCount > 0 ? (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{unreadCount}</Text>
-            </View>
-          ) : null}
-        </Pressable>
-
-        <Pressable
-          onPress={onOpenCompose}
-          style={({ pressed }) => [styles.headerComposeBtn, pressed && styles.pressed]}
-        >
-          <Ionicons name="add-circle-outline" size={17} color={COLORS.white} />
-          <Text style={styles.headerComposeText}>
-            {isPhone ? 'Đăng' : 'Đăng tin'}
-          </Text>
+          <Ionicons name="log-out-outline" size={17} color={COLORS.danger} />
+          {!isPhone ? <Text style={styles.logoutText}>Đăng xuất</Text> : null}
         </Pressable>
       </View>
     </View>
@@ -117,40 +93,6 @@ const styles = StyleSheet.create({
   brandTitlePhone: {
     fontSize: 18,
   },
-  livePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.liveSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.live,
-  },
-  livePillText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: COLORS.live,
-    letterSpacing: 0.5,
-  },
-  countPill: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  countPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.inkMuted,
-  },
   brandSubtitle: {
     fontSize: 12,
     color: COLORS.inkLight,
@@ -161,55 +103,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  iconActionBtn: {
+  postBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minWidth: 36,
     height: 36,
-    paddingHorizontal: 10,
+    paddingHorizontal: 13,
     borderRadius: 999,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    justifyContent: 'center',
-    position: 'relative',
+    backgroundColor: COLORS.accent,
   },
-  iconBtnLabel: {
+  postBtnText: {
+    color: COLORS.white,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 36,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    backgroundColor: COLORS.liveSoft,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  logoutText: {
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.accent,
-  },
-  badge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 9,
-    backgroundColor: COLORS.live,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-  },
-  badgeText: {
-    color: COLORS.white,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  headerComposeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.accent,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-  },
-  headerComposeText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '700',
+    color: COLORS.danger,
   },
   pressed: {
     opacity: 0.85,

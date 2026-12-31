@@ -242,7 +242,7 @@ export default function LetterDetailView({
             >
               <Ionicons name="person-circle" size={36} color={COLORS.accent} />
               <View>
-                <Text style={styles.authorLabel}>Phóng viên / Người đăng</Text>
+                <Text style={styles.authorLabel}>Người đăng</Text>
                 <Text style={styles.authorName}>{letter.author}</Text>
                 <Text style={styles.authorHandle}>
                   {letter.handle} • Nhấn để xem trang cá nhân
